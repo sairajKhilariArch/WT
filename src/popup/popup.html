@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WTJSE</title>
+    <link rel="stylesheet" href="../shared/theme.css">
+    <link rel="stylesheet" href="../shared/components.css">
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="popup-shell" aria-label="WTJSE popup">
+      <header class="wtjse-brand popup-header">
+        <div class="brand-mark" aria-hidden="true">W</div>
+        <div class="brand-copy">
+          <p class="eyebrow">Browser intelligence layer</p>
+          <h1>WTJSE</h1>
+        </div>
+        <span class="version-pill" id="popup-version">v0.2.0</span>
+      </header>
+
+      <section class="popup-section" aria-labelledby="popup-status-heading">
+        <div class="section-heading-row">
+          <h2 class="popup-section-title" id="popup-status-heading">Status</h2>
+          <span class="badge badge-accent">Phase 2 · JARVIS bridge</span>
+        </div>
+        <ul class="status-list" aria-live="polite">
+          <li class="status-row" id="extension-status-row" data-state="connecting">
+            <span class="status-indicator" aria-hidden="true"></span>
+            <div class="status-copy">
+              <span class="status-label" id="extension-status-label">Starting…</span>
+              <p class="status-detail" id="extension-status-detail">Waiting for the background service worker.</p>
+            </div>
+          </li>
+          <li class="status-row" id="jarvis-status-row" data-state="disconnected">
+            <span class="status-indicator" aria-hidden="true"></span>
+            <div class="status-copy">
+              <span class="status-label" id="jarvis-status-label">Not connected</span>
+              <p class="status-detail" id="jarvis-status-detail">Open Ask JARVIS or Settings to configure the local bridge.</p>
+            </div>
+          </li>
+          <li class="status-row" id="monitoring-status-row" data-state="disconnected">
+            <span class="status-indicator" aria-hidden="true"></span>
+            <div class="status-copy">
+              <span class="status-label" id="monitoring-status-label">Off</span>
+              <p class="status-detail" id="monitoring-status-detail">Continuous browser monitoring is deferred to a later phase.</p>
+            </div>
+          </li>
+          <li class="status-row" id="current-page-status-row" data-state="not_configured">
+            <span class="status-indicator" aria-hidden="true"></span>
+            <div class="status-copy">
+              <span class="status-label" id="current-page-status-label">Not read</span>
+              <p class="status-detail" id="current-page-status-detail">Read the current page only when you click Read current page.</p>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card quick-card" aria-labelledby="popup-quick-heading">
+        <h2 class="card-title" id="popup-quick-heading">Quick actions</h2>
+        <p class="card-note">Page content is read only after an explicit click and sent only when you attach it and press Send.</p>
+        <div class="quick-grid" role="group" aria-label="Quick actions">
+          <button type="button" class="btn btn-quiet btn-small" id="quick-ask-button">Ask JARVIS</button>
+          <button type="button" class="btn btn-quiet btn-small" id="quick-read-page-button">Read current page</button>
+          <button type="button" class="btn btn-quiet btn-small" id="quick-research-button" disabled title="Planned for a later phase">Research topic</button>
+        </div>
+      </section>
+
+      <p class="message" id="popup-error" role="alert" hidden></p>
+
+      <footer class="popup-footer">
+        <div class="popup-actions">
+          <button type="button" class="btn btn-primary" id="open-sidepanel-button">Open side panel</button>
+          <button type="button" class="btn btn-secondary" id="open-settings-button">Settings</button>
+        </div>
+        <p class="popup-footnote">Phase 2 · local JARVIS bridge · no automatic capture.</p>
+      </footer>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

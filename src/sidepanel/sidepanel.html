@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WTJSE</title>
+    <link rel="stylesheet" href="../shared/theme.css">
+    <link rel="stylesheet" href="../shared/components.css">
+    <link rel="stylesheet" href="sidepanel.css">
+  </head>
+  <body>
+    <div class="sidepanel-shell">
+      <header class="wtjse-brand sidepanel-header">
+        <div class="brand-mark" aria-hidden="true">W</div>
+        <div class="brand-copy">
+          <p class="eyebrow">Browser intelligence layer</p>
+          <h1>WTJSE</h1>
+        </div>
+        <div class="header-actions">
+          <span class="badge badge-accent">Phase 2 · JARVIS bridge</span>
+          <button type="button" class="btn btn-quiet btn-small" id="refresh-status-button">Refresh status</button>
+        </div>
+      </header>
+
+      <div class="sidepanel-body">
+        <nav class="sidepanel-nav" aria-label="WTJSE sections">
+          <p class="nav-heading">Workspace</p>
+          <button type="button" class="nav-item" id="nav-home" data-page="home" aria-current="page">
+            <span class="nav-glyph" aria-hidden="true">⌂</span>
+            <span>Home</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-ask-jarvis" data-page="ask-jarvis">
+            <span class="nav-glyph" aria-hidden="true">✦</span>
+            <span>Ask JARVIS</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-current-page" data-page="current-page">
+            <span class="nav-glyph" aria-hidden="true">▤</span>
+            <span>Current Page</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-open-tabs" data-page="open-tabs">
+            <span class="nav-glyph" aria-hidden="true">▥</span>
+            <span>Open Tabs</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-research" data-page="research">
+            <span class="nav-glyph" aria-hidden="true">⌕</span>
+            <span>Research</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-send-to-saarthi" data-page="send-to-saarthi">
+            <span class="nav-glyph" aria-hidden="true">↗</span>
+            <span>Send to Saarthi</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-history" data-page="history">
+            <span class="nav-glyph" aria-hidden="true">◷</span>
+            <span>History</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-settings" data-page="settings">
+            <span class="nav-glyph" aria-hidden="true">⚙</span>
+            <span>Settings</span>
+          </button>
+          <p class="nav-note">Phase 2 adds the local JARVIS bridge, explicit page context and local history. Open Tabs, research and Saarthi remain later phases.</p>
+        </nav>
+
+        <main class="sidepanel-main" id="main-content" tabindex="-1">
+          <p class="message" id="sidepanel-error" role="alert" hidden></p>
+
+          <section class="page" id="page-home" data-page="home">
+            <p class="page-kicker">Phase 2 · Local JARVIS bridge</p>
+            <h1>Local JARVIS, with explicit browser context.</h1>
+            <p class="page-lead">WTJSE is the independent browser extension layer for JARVIS and Saarthi Studio. Phase 2 adds a reviewed local JARVIS bridge contract, authenticated chat, on-demand page context and opt-in local conversation history.</p>
+
+            <div class="status-grid" aria-label="WTJSE status overview">
+              <div class="card">
+                <h2 class="card-title">Extension background</h2>
+                <ul class="status-list">
+                  <li class="status-row" id="side-extension-status-row" data-state="connecting">
+                    <span class="status-indicator" aria-hidden="true"></span>
+                    <div class="status-copy">
+                      <span class="status-label" id="side-extension-status-label">Starting…</span>
+                      <p class="status-detail" id="side-extension-status-detail">Waiting for the background service worker.</p>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+              <div class="card">
+                <h2 class="card-title">JARVIS connection</h2>
+                <ul class="status-list">
+                  <li class="status-row" id="side-jarvis-status-row" data-state="disconnected">
+                    <span class="status-indicator" aria-hidden="true"></span>
+                    <div class="status-copy">
+                      <span class="status-label" id="side-jarvis-status-label">Not connected</span>
+                      <p class="status-detail" id="side-jarvis-status-detail">Open Ask JARVIS or Settings to configure the local bridge.</p>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+              <div class="card">
+                <h2 class="card-title">Browser monitoring</h2>
+                <ul class="status-list">
+                  <li class="status-row" id="side-monitoring-status-row" data-state="disconnected">
+                    <span class="status-indicator" aria-hidden="true"></span>
+                    <div class="status-copy">
+                      <span class="status-label" id="side-monitoring-status-label">Off</span>
+                      <p class="status-detail" id="side-monitoring-status-detail">Continuous browser monitoring is deferred to a later phase.</p>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+              <div class="card">
+                <h2 class="card-title">Current page</h2>
+                <ul class="status-list">
+                  <li class="status-row" id="side-current-page-status-row" data-state="not_configured">
+                    <span class="status-indicator" aria-hidden="true"></span>
+                    <div class="status-copy">
+                      <span class="status-label" id="side-current-page-status-label">Not read</span>
+                      <p class="status-detail" id="side-current-page-status-detail">Read the current page only when you click Read current page.</p>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">Phase 2 boundary</h2>
+              <p class="card-note">WTJSE can talk only to a local JARVIS bridge that you configure. Page content is read only after an explicit click and sent only when you attach it and press Send. No continuous monitoring, research, Saarthi calls or automatic transmission exist.</p>
+              <ul class="future-list">
+                <li><strong>Implemented in Phase 2:</strong> local JARVIS bridge connection and session-only token, conversation UI, explicit page context with permission flow, opt-in local conversation history.</li>
+                <li><strong>Later phases:</strong> Open Tabs, research orchestration and JARVIS-orchestrated Saarthi handoff. JARVIS owns reasoning, conversations and memory.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="page" id="page-ask-jarvis" data-page="ask-jarvis" hidden>
+            <p class="page-kicker">Phase 2 · Local bridge</p>
+            <h1>Ask JARVIS</h1>
+            <p class="page-lead">Send a question to your local JARVIS bridge. No message is sent until you click Send. JARVIS owns reasoning, conversations and memory.</p>
+
+            <div class="card">
+              <div class="section-heading-row">
+                <h2 class="card-title">JARVIS connection</h2>
+                <button type="button" class="btn btn-quiet btn-small" id="ask-check-connection-button">Check connection</button>
+              </div>
+              <ul class="status-list" aria-live="polite">
+                <li class="status-row" id="ask-jarvis-status-row" data-state="disconnected">
+                  <span class="status-indicator" aria-hidden="true"></span>
+                  <div class="status-copy">
+                    <span class="status-label" id="ask-jarvis-status-label">Not connected</span>
+                    <p class="status-detail" id="ask-jarvis-status-detail">Configure the local bridge in Settings, then check the connection.</p>
+                  </div>
+                </li>
+              </ul>
+              <p class="card-note">Bridge contract: <code>GET /api/wt/v1/health</code> and <code>POST /api/wt/v1/chat</code> on <code>127.0.0.1</code> or <code>localhost</code>. The JARVIS-side bridge endpoint is not yet implemented in JARVIS; see <code>docs/JARVIS_BRIDGE_CONTRACT.md</code>.</p>
+            </div>
+
+            <div class="card chat-card">
+              <div class="section-heading-row">
+                <h2 class="card-title">Conversation</h2>
+                <button type="button" class="btn btn-quiet btn-small" id="chat-new-button">New conversation</button>
+              </div>
+              <p class="message" id="chat-error" role="alert" hidden></p>
+              <p class="message" id="chat-status" role="status" hidden></p>
+              <p class="chat-empty" id="chat-empty">No messages yet. Ask a question when the JARVIS bridge is ready.</p>
+              <div class="chat-messages" id="chat-messages" role="log" aria-live="polite" aria-label="Conversation with JARVIS"></div>
+
+              <div class="context-attachment" id="chat-context-panel" hidden>
+                <p class="context-attachment-title">Attached page context</p>
+                <p class="context-attachment-summary" id="chat-context-summary"></p>
+                <label class="checkbox-line" for="chat-include-context">
+                  <input type="checkbox" id="chat-include-context" checked>
+                  <span>Include this filtered page with the next message</span>
+                </label>
+                <button type="button" class="btn btn-quiet btn-small" id="chat-remove-context-button">Remove context</button>
+              </div>
+
+              <form class="chat-form" id="chat-form">
+                <label class="field-label" for="chat-input">Message for JARVIS</label>
+                <textarea id="chat-input" class="text-input chat-input" rows="3" maxlength="4000" placeholder="Ask a question about this page or anything else…"></textarea>
+                <div class="chat-form-actions">
+                  <span class="field-hint" id="chat-history-hint">Local history is off. Replies are not saved.</span>
+                  <button type="submit" class="btn btn-primary" id="chat-send-button">Send</button>
+                </div>
+              </form>
+              <p class="card-note">Page context is optional. WTJSE never reads forms, passwords or cookies. Page text is not saved to local history.</p>
+            </div>
+          </section>
+
+          <section class="page" id="page-current-page" data-page="current-page" hidden>
+            <p class="page-kicker">Phase 2 · Explicit context</p>
+            <h1>Current Page</h1>
+            <p class="page-lead">Read the active tab only when you click the button. WTJSE excludes forms, inputs, passwords and cookies, then shows a preview before anything is attached or sent.</p>
+
+            <div class="card">
+              <div class="section-heading-row">
+                <h2 class="card-title">Active page capture</h2>
+                <button type="button" class="btn btn-quiet btn-small" id="clear-page-preview-button">Clear preview</button>
+              </div>
+              <p class="card-note">The page is read in an isolated content script only after website access is granted, filtered in the background worker and shown below for review. Nothing is sent to JARVIS automatically.</p>
+              <div class="settings-actions">
+                <button type="button" class="btn btn-primary btn-small" id="read-current-page-button">Read current page</button>
+              </div>
+              <p class="message" id="current-page-error" role="alert" hidden></p>
+              <p class="message" id="current-page-status" role="status" hidden></p>
+              <p class="access-status-line">
+                <span class="status-indicator" aria-hidden="true"></span>
+                <span class="status-label" id="page-context-access-status" data-state="disconnected">Website access is not granted. Click Read current page to request it.</span>
+              </p>
+            </div>
+
+            <div class="card" id="page-preview-card" hidden>
+              <h2 class="card-title" id="page-preview-title">Page preview</h2>
+              <dl class="detail-list">
+                <div>
+                  <dt>URL</dt>
+                  <dd id="page-preview-url"></dd>
+                </div>
+                <div>
+                  <dt>Captured text</dt>
+                  <dd id="page-preview-stats"></dd>
+                </div>
+                <div>
+                  <dt>Privacy filter</dt>
+                  <dd id="page-preview-privacy"></dd>
+                </div>
+              </dl>
+              <h3 class="preview-heading">Filtered text preview</h3>
+              <pre class="page-preview-text" id="page-preview-text"></pre>
+              <p class="card-note" id="page-preview-selection-note"></p>
+              <div class="settings-actions">
+                <button type="button" class="btn btn-primary btn-small" id="attach-page-context-button">Use in Ask JARVIS</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">What is never collected</h2>
+              <ul class="permission-list">
+                <li>Form values, textarea contents, password fields, cookies, local storage and credentials.</li>
+                <li>Content from script, style, template, iframe, canvas or SVG elements.</li>
+                <li>Selected text is kept only if you selected it explicitly, up to 2,000 characters.</li>
+                <li>Page text is capped at 8,000 characters and is never saved to local history.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="page" id="page-open-tabs" data-page="open-tabs" hidden>
+            <p class="page-kicker">Phase 3+</p>
+            <h1>Open Tabs</h1>
+            <p class="page-lead">Tab monitoring and cross-tab views are deferred to a later phase.</p>
+            <div class="placeholder-box">
+              <h2>Tab overview placeholder</h2>
+              <p>The <code>tabs</code> permission is prepared for future metadata views. Phase 2 does not list, watch or analyze open tabs.</p>
+              <ul class="future-list">
+                <li>User-visible tab metadata overview.</li>
+                <li>Explicit cross-tab analysis controls.</li>
+                <li>Privacy filtering before any analysis request.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="page" id="page-research" data-page="research" hidden>
+            <p class="page-kicker">Phase 3+</p>
+            <h1>Research</h1>
+            <p class="page-lead">Browser research is not implemented in Phase 2.</p>
+            <div class="placeholder-box">
+              <h2>Research workspace placeholder</h2>
+              <p>Research orchestration belongs to JARVIS. WTJSE provides only explicit browser context and user interaction in Phase 2.</p>
+              <ul class="future-list">
+                <li>JARVIS-orchestrated research sessions.</li>
+                <li>User-selected page context and citations.</li>
+                <li>No automatic webpage transmission.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="page" id="page-send-to-saarthi" data-page="send-to-saarthi" hidden>
+            <p class="page-kicker">Phase 4+</p>
+            <h1>Send to Saarthi</h1>
+            <p class="page-lead">WTJSE never executes software development tasks.</p>
+            <div class="placeholder-box">
+              <h2>JARVIS-orchestrated handoff placeholder</h2>
+              <p>All future Saarthi Studio operations must be orchestrated by JARVIS through the existing authenticated JARVIS-Saarthi integration. WTJSE does not hold Saarthi credentials or call Saarthi directly.</p>
+              <ul class="future-list">
+                <li>JARVIS prepares the reviewed development request.</li>
+                <li>Existing authenticated JARVIS-Saarthi flow handles execution.</li>
+                <li>No project creation or task submission from WTJSE.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="page" id="page-history" data-page="history" hidden>
+            <p class="page-kicker">Phase 2 · Local history</p>
+            <h1>History</h1>
+            <p class="page-lead">Local conversation history is off by default and stored only by this extension. Page context, selections, URLs and credentials are never saved.</p>
+            <div class="card">
+              <div class="section-heading-row">
+                <h2 class="card-title">Saved conversations</h2>
+                <div class="header-actions">
+                  <button type="button" class="btn btn-quiet btn-small" id="history-refresh-button">Refresh</button>
+                  <button type="button" class="btn btn-quiet btn-small" id="clear-history-button">Clear all</button>
+                </div>
+              </div>
+              <p class="message" id="history-message" role="status" hidden></p>
+              <p class="message" id="history-error" role="alert" hidden></p>
+              <p class="card-note" id="history-disabled-note" hidden>Local history is off. Turn it on in Settings to save future conversations. Existing saved conversations remain until you clear them.</p>
+              <p class="chat-empty" id="history-empty">No saved conversations yet.</p>
+              <div class="history-list" id="history-list"></div>
+            </div>
+          </section>
+
+          <section class="page" id="page-settings" data-page="settings" hidden>
+            <p class="page-kicker">Settings</p>
+            <h1>Settings</h1>
+            <p class="page-lead">JARVIS bridge configuration, local history, optional permissions and the Phase 2 privacy boundary.</p>
+
+            <div class="settings-grid">
+              <div class="card">
+                <h2 class="card-title">Extension</h2>
+                <dl class="detail-list">
+                  <div>
+                    <dt>Version</dt>
+                    <dd id="settings-version">v0.2.0</dd>
+                  </div>
+                  <div>
+                    <dt>Lifecycle</dt>
+                    <dd id="settings-lifecycle">Waiting for background service worker.</dd>
+                  </div>
+                  <div>
+                    <dt>Incognito</dt>
+                    <dd>Disabled by default (manifest <code>not_allowed</code>).</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">JARVIS connection</h2>
+                <p class="card-note">WTJSE talks only to a local JARVIS bridge on loopback. The bridge token is stored in browser session storage and is never returned to the UI after saving.</p>
+                <p class="message" id="jarvis-settings-message" role="status" hidden></p>
+                <form class="settings-form" id="jarvis-settings-form">
+                  <label class="field-label" for="jarvis-base-url">Bridge address</label>
+                  <input class="text-input" id="jarvis-base-url" type="url" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8765">
+                  <label class="field-label" for="jarvis-token">Bridge token</label>
+                  <input class="text-input" id="jarvis-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste token (kept for this browser session)">
+                  <div class="settings-actions">
+                    <button type="submit" class="btn btn-primary btn-small" id="save-jarvis-button">Save connection</button>
+                    <button type="button" class="btn btn-secondary btn-small" id="test-jarvis-button">Check connection</button>
+                    <button type="button" class="btn btn-quiet btn-small" id="clear-jarvis-token-button">Clear token</button>
+                  </div>
+                </form>
+                <p class="access-status-line">
+                  <span class="status-indicator" aria-hidden="true"></span>
+                  <span class="status-label" id="jarvis-local-access-status" data-state="disconnected">Checking local JARVIS access…</span>
+                </p>
+                <div class="settings-actions">
+                  <button type="button" class="btn btn-secondary btn-small" id="grant-jarvis-access-button">Grant local JARVIS access</button>
+                  <button type="button" class="btn btn-quiet btn-small" id="revoke-jarvis-access-button" disabled>Revoke local JARVIS access</button>
+                </div>
+                <p class="card-note" id="jarvis-token-status">No bridge token stored for this browser session.</p>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Website access</h2>
+                <p class="card-note">Broad host access is optional. WTJSE does not request it at install and uses it only when you click Read current page in Current Page. It is not used for monitoring.</p>
+                <p class="access-status-line">
+                  <span class="status-indicator" aria-hidden="true"></span>
+                  <span class="status-label" id="site-access-status" data-state="disconnected">Checking website access…</span>
+                </p>
+                <div class="settings-actions">
+                  <button type="button" class="btn btn-secondary btn-small" id="grant-site-access-button">Grant access to all websites</button>
+                  <button type="button" class="btn btn-quiet btn-small" id="revoke-site-access-button" disabled>Revoke website access</button>
+                </div>
+                <p class="message" id="settings-message" role="status" hidden></p>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Local history</h2>
+                <p class="card-note">Conversation history is stored only in this extension's local storage. Page text, selection, form values and credentials are never saved. History is off by default.</p>
+                <label class="checkbox-line" for="history-enabled-checkbox">
+                  <input type="checkbox" id="history-enabled-checkbox">
+                  <span>Save conversations locally on this device</span>
+                </label>
+                <p class="message" id="history-settings-message" role="status" hidden></p>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Permissions declared</h2>
+                <ul class="permission-list">
+                  <li><code>tabs</code> — reads active tab metadata when you explicitly read a page; does not read page contents by itself.</li>
+                  <li><code>storage</code> — local lifecycle state, settings and opt-in conversation history.</li>
+                  <li><code>sidePanel</code> — lets the popup open this side panel.</li>
+                  <li><code>scripting</code> — injects the bounded content script only on Read current page.</li>
+                  <li><code>activeTab</code> — temporary access after a user action.</li>
+                  <li><code>optional_host_permissions</code> — HTTP/HTTPS pages only after you click Grant, plus loopback access for the local JARVIS bridge.</li>
+                </ul>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Privacy and security</h2>
+                <ul class="permission-list">
+                  <li>No automatic page reads, continuous monitoring or automatic sending.</li>
+                  <li>Form values, passwords, cookies, storage and credentials are never read or collected.</li>
+                  <li>The JARVIS bridge token stays in background session storage and is never exposed to webpage scripts.</li>
+                  <li>All JARVIS traffic goes only to a loopback address that you configure; WTJSE never calls an LLM provider or Saarthi directly.</li>
+                  <li>Local conversation history is opt-in and never stores page content.</li>
+                  <li>Messages are validated and accepted only from WTJSE extension pages.</li>
+                  <li>Extension pages render text with <code>textContent</code>, never HTML strings.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <footer class="sidepanel-status" aria-label="Extension status summary">
+        <span class="status-pill" id="footer-extension-state">Extension: Starting…</span>
+        <span class="status-pill" id="footer-jarvis-state">JARVIS: Not connected</span>
+        <span class="status-pill" id="footer-monitoring-state">Monitoring: Off</span>
+        <span class="footer-note">Phase 2 · explicit capture only</span>
+      </footer>
+    </div>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

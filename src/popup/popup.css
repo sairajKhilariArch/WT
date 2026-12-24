@@ -1,0 +1,86 @@
+html,
+body {
+  width: 380px;
+  max-width: 100%;
+}
+
+body {
+  padding: 14px;
+  overflow-x: hidden;
+}
+
+.popup-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.popup-header {
+  padding: 4px 2px 2px;
+}
+
+.popup-header .version-pill {
+  margin-left: auto;
+}
+
+.section-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.popup-section-title {
+  margin: 0;
+  color: var(--wt-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.quick-card {
+  padding: 12px;
+}
+
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.quick-grid .btn {
+  padding-inline: 5px;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.popup-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popup-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.popup-footnote {
+  margin: 0;
+  color: var(--wt-faint);
+  font-size: 0.68rem;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

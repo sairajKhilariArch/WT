@@ -1,0 +1,25 @@
+{
+  "name": "wtjse",
+  "version": "0.2.0",
+  "private": true,
+  "description": "WTJSE browser extension foundation for Chrome and Microsoft Edge.",
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.mjs --production",
+    "build:dev": "bun scripts/build.mjs --dev",
+    "build:prod": "bun scripts/build.mjs --production",
+    "typecheck": "tsc --noEmit",
+    "test": "bun run build && bun test",
+    "verify:browser": "bun scripts/verify-browser.mjs",
+    "mock:jarvis": "bun scripts/mock-jarvis-bridge.mjs",
+    "check": "bun run typecheck && bun run build:prod && bun test"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
