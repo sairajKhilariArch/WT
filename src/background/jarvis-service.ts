@@ -1,5 +1,6 @@
 import {
   buildJarvisPageContext,
+  isValidHandoffId,
   JARVIS_BRIDGE_PATHS,
   JARVIS_PROTOCOL_VERSION,
   normalizeJarvisBaseUrl,
@@ -8,12 +9,16 @@ import {
   validateJarvisHealthResponse,
   validateJarvisPageContext,
   validateJarvisResearchSources,
+  validateJarvisSaarthiHandoffResponse,
   validateJarvisToken,
   validateResearchTopic,
+  validateSaarthiHandoffTask,
   type JarvisChatRequest,
   type JarvisChatResponse,
   type JarvisPageContext,
   type JarvisResearchRequest,
+  type JarvisSaarthiHandoffRequest,
+  type JarvisSaarthiHandoffResponse,
 } from "../communication/jarvis-contract";
 import type { ExtensionErrorCode } from "../communication/messages";
 import { JARVIS_HOST_ORIGINS } from "../security/permissions";
@@ -66,6 +71,10 @@ export type JarvisSendResult =
   | { ok: true; response: JarvisChatResponse }
   | { ok: false; code: ExtensionErrorCode; error: string };
 
+export type JarvisSaarthiHandoffResult =
+  | { ok: true; response: JarvisSaarthiHandoffResponse }
+  | { ok: false; code: ExtensionErrorCode; error: string };
+
 export interface JarvisService {
   getStatus(): Promise<JarvisStatusPayload>;
   checkConnection(): Promise<JarvisStatusPayload>;
@@ -83,6 +92,11 @@ export interface JarvisService {
     sources: JarvisPageContext[];
     extensionVersion: string;
   }): Promise<JarvisSendResult>;
+  sendSaarthiHandoff(input: {
+    handoffId: string;
+    task: string;
+    extensionVersion: string;
+  }): Promise<JarvisSaarthiHandoffResult>;
 }
 
 function nowIso(now: () => Date): string {
@@ -757,6 +771,162 @@ export function createJarvisService(
     return { ok: true, response: validated.response };
   }
 
+  async function sendSaarthiHandoff(input: {
+    handoffId: string;
+    task: string;
+    extensionVersion: string;
+  }): Promise<JarvisSaarthiHandoffResult> {
+    if (!isValidHandoffId(input.handoffId)) {
+      return {
+        ok: false,
+        code: "JARVIS_INVALID_REQUEST",
+        error: "Invalid handoff id.",
+      };
+    }
+    const task = validateSaarthiHandoffTask(input.task);
+    if (!task.ok) {
+      return { ok: false, code: "JARVIS_INVALID_REQUEST", error: task.error };
+    }
+    const settings = await readSettings();
+    const baseUrl = settings.jarvis.baseUrl;
+    const token = await readToken();
+    const access = await localAccessGranted();
+    const missing = missingConfigurationStatus(settings, Boolean(token), access, null);
+    if (missing) {
+      const code: ExtensionErrorCode =
+        missing.label === "Permission needed"
+          ? "JARVIS_PERMISSION_REQUIRED"
+          : "JARVIS_NOT_CONFIGURED";
+      return { ok: false, code, error: missing.detail };
+    }
+    const normalized = normalizeJarvisBaseUrl(baseUrl);
+    if (!normalized.ok || !token) {
+      return {
+        ok: false,
+        code: "JARVIS_NOT_CONFIGURED",
+        error: "Complete the JARVIS bridge settings first.",
+      };
+    }
+
+    const request: JarvisSaarthiHandoffRequest = {
+      protocolVersion: JARVIS_PROTOCOL_VERSION,
+      handoffId: input.handoffId,
+      task: task.task,
+      client: { name: "WTJSE", version: input.extensionVersion },
+    };
+    const checkedAt = nowIso(now);
+    const result = await fetchWithTimeout(
+      `${normalized.baseUrl}${JARVIS_BRIDGE_PATHS.saarthiHandoff}`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(request),
+        cache: "no-store",
+      },
+      chatTimeoutMs,
+    );
+    if (!result.ok) {
+      const status = makeStatus(
+        "service_unavailable",
+        "Service unavailable",
+        result.timedOut
+          ? "The local JARVIS bridge did not respond in time."
+          : "Cannot reach the local JARVIS bridge.",
+        checkedAt,
+      );
+      await cacheStatus(status);
+      logger.warn(
+        `[WTJSE] JARVIS Saarthi handoff failed: ${result.timedOut ? "timeout" : "network_error"}.`,
+      );
+      return {
+        ok: false,
+        code: "JARVIS_UNAVAILABLE",
+        error: result.timedOut
+          ? "The local JARVIS bridge did not respond in time."
+          : "Cannot reach the local JARVIS bridge.",
+      };
+    }
+    const response = result.response;
+    if (response.status === 401 || response.status === 403) {
+      const status = makeStatus(
+        "authentication_failed",
+        "Authentication failed",
+        "JARVIS rejected the bridge token.",
+        checkedAt,
+      );
+      await cacheStatus(status);
+      logger.warn("[WTJSE] JARVIS Saarthi handoff failed: authentication.");
+      return {
+        ok: false,
+        code: "JARVIS_AUTHENTICATION_FAILED",
+        error: "JARVIS rejected the bridge token.",
+      };
+    }
+    if (response.status === 404) {
+      return {
+        ok: false,
+        code: "JARVIS_UNAVAILABLE",
+        error: "The JARVIS bridge API was not found at this address.",
+      };
+    }
+    if (!response.ok) {
+      const bodyText = await readResponseText(response, 50000).catch(() => "");
+      const errorInfo = parseServerErrorCode(bodyText);
+      const safeMessage = sanitizeServerMessage(errorInfo.message, token);
+      if (errorInfo.code === "model_unavailable") {
+        const status = makeStatus(
+          "model_unavailable",
+          "Model unavailable",
+          safeMessage || "JARVIS has no model available.",
+          checkedAt,
+        );
+        await cacheStatus(status);
+        return {
+          ok: false,
+          code: "JARVIS_MODEL_UNAVAILABLE",
+          error: safeMessage || "JARVIS has no model available.",
+        };
+      }
+      logger.warn(`[WTJSE] JARVIS Saarthi handoff failed: HTTP ${response.status}.`);
+      return {
+        ok: false,
+        code: "JARVIS_UNAVAILABLE",
+        error: safeMessage || `The JARVIS bridge returned HTTP ${response.status}.`,
+      };
+    }
+    const bodyText = await readResponseText(response, 100000).catch(() => "");
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch {
+      parsed = null;
+    }
+    const validated = validateJarvisSaarthiHandoffResponse(
+      parsed,
+      input.handoffId,
+    );
+    if (!validated.ok) {
+      logger.warn("[WTJSE] JARVIS Saarthi handoff failed: invalid_response.");
+      return {
+        ok: false,
+        code: "JARVIS_INVALID_RESPONSE",
+        error: validated.error,
+      };
+    }
+    const status = makeStatus(
+      "connected",
+      "Connected",
+      "Last Saarthi handoff reply received from the local JARVIS bridge.",
+      checkedAt,
+    );
+    await cacheStatus(status);
+    return { ok: true, response: validated.response };
+  }
+
   return {
     getStatus,
     checkConnection,
@@ -764,6 +934,7 @@ export function createJarvisService(
     clearToken,
     sendChat,
     sendResearch,
+    sendSaarthiHandoff,
   };
 }
 

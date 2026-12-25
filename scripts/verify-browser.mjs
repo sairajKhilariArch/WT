@@ -4,14 +4,14 @@
 // headless profile, so it does not touch the user's normal browser profile.
 //
 // Two passes run:
-//   1. The real dist/ artifact: Phase 3 UI, ungranted optional permissions and
+//   1. The real dist/ artifact: Phase 4 UI, ungranted optional permissions and
 //      no-token defaults.
 //   2. The same built runtime with a temporary test-only manifest that
 //      pre-grants the optional HTTP/HTTPS plus loopback host permissions,
 //      because headless browsers cannot accept optional permission dialogs.
 //      This exercises the live mock JARVIS bridge, explicit page extraction,
-//      chat, open tabs, selected cross-tab research, opt-in local history and
-//      token clearing end to end.
+//      chat, open tabs, selected cross-tab research, the JARVIS-orchestrated
+//      Saarthi handoff, opt-in local history and token clearing end to end.
 //
 // Usage: bun scripts/verify-browser.mjs
 // Optional: WTJSE_BROWSER_PATH=C:\path\to\msedge.exe bun scripts/verify-browser.mjs
@@ -337,6 +337,7 @@ const popupStateScript = `(() => {
     quickAskDisabled: document.getElementById("quick-ask-button")?.disabled ?? true,
     quickReadDisabled: document.getElementById("quick-read-page-button")?.disabled ?? true,
     quickResearchDisabled: document.getElementById("quick-research-button")?.disabled ?? false,
+    quickSaarthiDisabled: document.getElementById("quick-saarthi-button")?.disabled ?? true,
     errorHidden: document.getElementById("popup-error")?.hidden ?? false,
     errorText: text("popup-error"),
     manifestVersion: chrome.runtime.getManifest().version,
@@ -354,11 +355,11 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "popup Phase 3 initialization",
+      "popup Phase 4 initialization",
     );
     assert(popupState.title === "WTJSE", "popup title is WTJSE");
-    assert(popupState.version === "v0.3.0", "popup version is Phase 3");
-    assert(popupState.manifestVersion === "0.3.0", "manifest version is 0.3.0");
+    assert(popupState.version === "v0.4.0", "popup version is Phase 4");
+    assert(popupState.manifestVersion === "0.4.0", "manifest version is 0.4.0");
     assert(popupState.hasHostPermissions === false, "real manifest has no required host permissions");
     assert(popupState.extension === "Ready", "popup shows lifecycle Ready");
     assert(popupState.extensionState === "connected", "popup lifecycle state is connected");
@@ -368,6 +369,7 @@ async function verifyFoundationPass() {
     assert(popupState.quickAskDisabled === false, "Ask JARVIS quick action is enabled");
     assert(popupState.quickReadDisabled === false, "Read current page quick action is enabled");
     assert(popupState.quickResearchDisabled === false, "Research quick action is enabled");
+    assert(popupState.quickSaarthiDisabled === false, "Send to Saarthi quick action is enabled");
     assert(popupState.errorHidden === true, `no popup error shown: ${popupState.errorText}`);
     assert(popupTarget.exceptions.length === 0, "no popup runtime exceptions");
 
@@ -436,7 +438,7 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "side panel Phase 3 initialization",
+      "side panel Phase 4 initialization",
     );
     assert(panelState.title === "WTJSE — Home", "panel starts on Home");
     assert(panelState.current === "home", "Home navigation is active");
@@ -446,10 +448,10 @@ async function verifyFoundationPass() {
     assert(panelState.pageLabel === "Not read", "panel page not read initially");
     assert(panelState.siteAccess.startsWith("Not granted"), "real extension site access ungranted");
     assert(panelState.jarvisAccess.startsWith("Not granted"), "real extension local JARVIS ungranted");
-    assert(panelState.version === "v0.3.0", "panel version 0.3.0");
+    assert(panelState.version === "v0.4.0", "panel version 0.4.0");
     assert(panelState.historyChecked === false, "history checkbox off by default");
     assert(panelState.previewHidden === true, "page preview hidden initially");
-    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 3 pages and nav items");
+    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 4 pages and nav items");
     assert(panelState.siteGrantDisabled === false, "real site grant control enabled");
     assert(panelState.siteRevokeDisabled === true, "real site revoke disabled");
     assert(panelState.jarvisGrantDisabled === false, "real JARVIS grant control enabled");
@@ -523,6 +525,33 @@ async function verifyFoundationPass() {
       "popup quick action opens Research",
     );
     assert(researchNavigated.current === "research", "panel follows popup Research action");
+    const saarthiClick = await evaluate(
+      popup,
+      `(async () => {
+        document.getElementById("quick-saarthi-button").click();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return document.getElementById("popup-error")?.hidden ?? false;
+      })()`,
+    );
+    assert(saarthiClick === true, "popup Send to Saarthi quick action works");
+    const saarthiNavigated = await poll(
+      async () => {
+        const state = await evaluate(
+          panel,
+          `(() => ({
+            current: document.querySelector('.nav-item[aria-current="page"]')?.dataset.page ?? "",
+            handoffButtonDisabled: document.getElementById("send-saarthi-handoff-button")?.disabled ?? true,
+            resultHidden: document.getElementById("saarthi-handoff-result-card")?.hidden ?? false,
+          }))()`,
+        );
+        return state.current === "send-to-saarthi" ? state : null;
+      },
+      5000,
+      "popup quick action opens Send to Saarthi",
+    );
+    assert(saarthiNavigated.current === "send-to-saarthi", "panel follows popup Send to Saarthi action");
+    assert(saarthiNavigated.handoffButtonDisabled === false, "Send handoff button is enabled");
+    assert(saarthiNavigated.resultHidden === true, "handoff result starts hidden");
     await poll(
       async () => {
         const targets = await browser.send("Target.getTargets");
@@ -536,7 +565,7 @@ async function verifyFoundationPass() {
       "MV3 service worker target",
     );
   });
-  console.log("Real dist Phase 3 UI and ungranted optional permissions: PASS");
+  console.log("Real dist Phase 4 UI and ungranted optional permissions: PASS");
 }
 
 function fixtureHtml(articleNumber) {
@@ -1087,6 +1116,76 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(!JSON.stringify(firstResearch).includes("Visible paragraph"), "mock bridge stores no raw page text");
       assert(!JSON.stringify(firstResearch).includes("SECRET_"), "mock bridge stores no secrets");
 
+      await evaluate(panel, `document.getElementById("nav-send-to-saarthi").click()`);
+      assert(
+        !bridge.requests.some((request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized),
+        "navigating to Send to Saarthi sends no handoff",
+      );
+      const handoffTask = "Add a small health check endpoint to the example service.";
+      const handoffResult = await evaluate(
+        panel,
+        `(async () => {
+          const task = document.getElementById("saarthi-handoff-task");
+          task.value = ${JSON.stringify(handoffTask)};
+          document.getElementById("send-saarthi-handoff-button").click();
+          const deadline = Date.now() + 12000;
+          while (Date.now() < deadline) {
+            const error = document.getElementById("saarthi-handoff-error")?.textContent?.trim() ?? "";
+            const card = document.getElementById("saarthi-handoff-result-card");
+            if ((card && !card.hidden) || error) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          const text = (id) => document.getElementById(id)?.textContent?.trim() ?? "";
+          const local = await chrome.storage.local.get(null);
+          const session = await chrome.storage.session.get(null);
+          return {
+            error: text("saarthi-handoff-error"),
+            errorHidden: document.getElementById("saarthi-handoff-error")?.hidden ?? false,
+            status: text("saarthi-handoff-status"),
+            resultHidden: document.getElementById("saarthi-handoff-result-card")?.hidden ?? true,
+            result: text("saarthi-handoff-result-text"),
+            note: text("saarthi-handoff-result-note"),
+            taskValue: task.value,
+            buttonDisabled: document.getElementById("send-saarthi-handoff-button")?.disabled ?? true,
+            buttonText: text("send-saarthi-handoff-button"),
+            localKeys: Object.keys(local).sort(),
+            localJson: JSON.stringify(local),
+            sessionKeys: Object.keys(session).sort(),
+          };
+        })()`,
+      );
+      assert(handoffResult.errorHidden === true && handoffResult.error === "", `handoff failed: ${handoffResult.error}`);
+      assert(handoffResult.resultHidden === false, "handoff result card visible");
+      assert(
+        handoffResult.result === "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.",
+        `handoff reply: ${handoffResult.result}`,
+      );
+      assert(handoffResult.note.includes("JARVIS prepared the handoff. Review and confirm it in JARVIS. WTJSE did not submit a Saarthi task."), `handoff note: ${handoffResult.note}`);
+      assert(handoffResult.note.includes("Local history is off. This handoff and reply were not saved."), `handoff history note: ${handoffResult.note}`);
+      assert(handoffResult.status.includes("Handoff reply received. Local history is off, so it was not saved."), `handoff status: ${handoffResult.status}`);
+      assert(handoffResult.taskValue === "", "handoff task cleared after success");
+      assert(handoffResult.buttonDisabled === false && handoffResult.buttonText === "Send handoff to JARVIS", "handoff button resets after success");
+      assert(!handoffResult.localKeys.includes("wtjse.conversations.v1"), "handoff not saved while history is off");
+      assert(!handoffResult.localJson.includes(handoffTask), "handoff task not in local storage while history is off");
+      assert(!handoffResult.localJson.includes(VERIFY_TOKEN), "token not in local storage after handoff");
+      assert(
+        !handoffResult.sessionKeys.some((key) => /handoff|saarthi/i.test(key)),
+        `handoff stores no Saarthi state in session: ${handoffResult.sessionKeys.join(",")}`,
+      );
+      const handoffRequests = bridge.requests.filter(
+        (request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized,
+      );
+      assert(handoffRequests.length === 1, "one live handoff request reached the mock bridge");
+      const firstHandoff = handoffRequests[0];
+      assert(firstHandoff.status === 200, "handoff request authorized");
+      assert(firstHandoff.accepted === true, "mock JARVIS accepted a prepared handoff");
+      assert(firstHandoff.taskLength === handoffTask.length, "handoff task length sent");
+      assert(!("task" in firstHandoff), "mock bridge records no raw task text");
+      assert(!("projectId" in firstHandoff), "handoff request carries no project id");
+      assert(!("permissions" in firstHandoff), "handoff request carries no permission flags");
+      assert(!JSON.stringify(firstHandoff).includes(handoffTask), "mock bridge stores no raw handoff task");
+      assert(!JSON.stringify(firstHandoff).includes(VERIFY_TOKEN), "mock bridge stores no token");
+
       const historyOn = await evaluate(
         panel,
         `(async () => {
@@ -1159,6 +1258,64 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       const secondBridgeChat = bridge.requests.filter((request) => request.path === "/api/wt/v1/chat" && request.authorized)[1];
       assert(secondBridgeChat?.context === null, "second chat sent no page context");
 
+      await evaluate(panel, `document.getElementById("nav-send-to-saarthi").click()`);
+      const savedHandoff = await evaluate(
+        panel,
+        `(async () => {
+          const task = document.getElementById("saarthi-handoff-task");
+          task.value = "Saved handoff task";
+          document.getElementById("send-saarthi-handoff-button").click();
+          const deadline = Date.now() + 12000;
+          while (Date.now() < deadline) {
+            const status = document.getElementById("saarthi-handoff-status")?.textContent?.trim() ?? "";
+            const error = document.getElementById("saarthi-handoff-error")?.textContent?.trim() ?? "";
+            const stored = await chrome.storage.local.get("wtjse.conversations.v1");
+            const conversations = stored["wtjse.conversations.v1"]?.conversations ?? [];
+            if (error || (status.includes("saved to local history") && conversations.length >= 2)) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          const local = await chrome.storage.local.get(null);
+          const conversations = local["wtjse.conversations.v1"]?.conversations ?? [];
+          const handoffConversation = conversations.find((item) =>
+            item.messages?.some((message) => message.text === "Saarthi handoff: Saved handoff task"),
+          );
+          return {
+            error: document.getElementById("saarthi-handoff-error")?.textContent?.trim() ?? "",
+            errorHidden: document.getElementById("saarthi-handoff-error")?.hidden ?? false,
+            status: document.getElementById("saarthi-handoff-status")?.textContent?.trim() ?? "",
+            note: document.getElementById("saarthi-handoff-result-note")?.textContent?.trim() ?? "",
+            result: document.getElementById("saarthi-handoff-result-text")?.textContent?.trim() ?? "",
+            conversations,
+            conversationsJson: JSON.stringify(conversations),
+            handoffConversation,
+            localJson: JSON.stringify(local),
+          };
+        })()`,
+      );
+      assert(savedHandoff.errorHidden === true && savedHandoff.error === "", `saved handoff failed: ${savedHandoff.error}`);
+      assert(savedHandoff.status.includes("Handoff reply received and saved to local history."), `saved handoff status: ${savedHandoff.status}`);
+      assert(savedHandoff.note.includes("Saved to local history."), `saved handoff note: ${savedHandoff.note}`);
+      assert(savedHandoff.note.includes("WTJSE did not submit a Saarthi task."), `saved handoff boundary note: ${savedHandoff.note}`);
+      assert(savedHandoff.conversations.length === 2, `saved handoff conversation count: ${savedHandoff.conversations.length}`);
+      assert(savedHandoff.handoffConversation?.title === "Saarthi handoff: Saved handoff task", `saved handoff title: ${savedHandoff.handoffConversation?.title}`);
+      assert(savedHandoff.handoffConversation?.messageCount === 2, "saved handoff conversation has two messages");
+      assert(savedHandoff.handoffConversation?.messages?.[0]?.text === "Saarthi handoff: Saved handoff task", "saved handoff user text");
+      assert(
+        savedHandoff.handoffConversation?.messages?.[1]?.text === "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.",
+        `saved handoff assistant text: ${savedHandoff.handoffConversation?.messages?.[1]?.text}`,
+      );
+      assert(!savedHandoff.conversationsJson.includes(VERIFY_TOKEN), "token excluded from saved handoff history");
+      assert(!savedHandoff.conversationsJson.includes("Visible paragraph"), "page text excluded from saved handoff history");
+      assert(!savedHandoff.conversationsJson.includes("SECRET_"), "secrets excluded from saved handoff history");
+      assert(!savedHandoff.localJson.includes("SAARTHI_HOST_TOKEN"), "Saarthi token never in local storage");
+      assert(!/allowWrites|allowCommands|autoApprove|allowMcp|projectId|permissions/.test(savedHandoff.conversationsJson), "handoff history stores no Saarthi permission or project fields");
+      const savedHandoffRequests = bridge.requests.filter(
+        (request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized,
+      );
+      assert(savedHandoffRequests.length === 2, `authorized handoff request count: ${savedHandoffRequests.length}`);
+      assert(savedHandoffRequests[1]?.taskLength === "Saved handoff task".length, "saved handoff task length sent");
+      assert(!("task" in savedHandoffRequests[1]), "saved handoff request records no raw task text");
+
       const historyList = await evaluate(
         panel,
         `(async () => {
@@ -1173,6 +1330,7 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
           const first = items[0];
           return {
             count: items.length,
+            titles: items.map((item) => item.querySelector(".history-title")?.textContent ?? ""),
             title: first?.querySelector(".history-title")?.textContent ?? "",
             meta: first?.querySelector(".history-meta")?.textContent ?? "",
             buttons: Array.from(first?.querySelectorAll(".history-actions button") ?? []).map((node) => node.textContent ?? ""),
@@ -1181,8 +1339,9 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
           };
         })()`,
       );
-      assert(historyList.count === 1, `history list count: ${historyList.count}`);
-      assert(historyList.title === "History saved question", "history title shown");
+      assert(historyList.count === 2, `history list count: ${historyList.count}`);
+      assert(historyList.titles.includes("History saved question"), "chat history title shown");
+      assert(historyList.titles.includes("Saarthi handoff: Saved handoff task"), "handoff history title shown");
       assert(historyList.meta.includes("2 messages"), "history message count shown");
       assert(historyList.buttons.join(",") === "Open,Delete", "history actions available");
       assert(historyList.emptyHidden === true, "history empty message hidden");
@@ -1191,7 +1350,9 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       const opened = await evaluate(
         panel,
         `(async () => {
-          const openButton = document.querySelector("#history-list .history-item .history-actions button");
+          const items = Array.from(document.querySelectorAll("#history-list .history-item"));
+          const target = items.find((item) => item.querySelector(".history-title")?.textContent?.trim() === "History saved question") ?? items[0];
+          const openButton = target?.querySelector(".history-actions button");
           openButton.click();
           const deadline = Date.now() + 5000;
           while (Date.now() < deadline) {
@@ -1230,7 +1391,7 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
           };
         })()`,
       );
-      assert(cleared.message === "Cleared 1 saved conversation.", `clear history message: ${cleared.message}`);
+      assert(cleared.message === "Cleared 2 saved conversations.", `clear history message: ${cleared.message}`);
       assert(cleared.emptyVisible === true, "history empty state shown after clear");
       assert(Array.isArray(cleared.conversations) && cleared.conversations.length === 0, "stored history cleared");
 
@@ -1265,7 +1426,7 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(fixturePage.exceptions.length === 0, "no fixture page runtime exceptions");
     },
   );
-  console.log("Pregranted live integration with mock JARVIS bridge, page capture, open tabs, cross-tab research, history and token handling: PASS");
+  console.log("Pregranted live integration with mock JARVIS bridge, page capture, open tabs, cross-tab research, Saarthi handoff, history and token handling: PASS");
 }
 
 async function main() {
@@ -1288,6 +1449,12 @@ async function main() {
       body: JSON.stringify({ protocolVersion: 1 }),
     });
     assert(unauthResearch.status === 401, "mock bridge rejects unauthenticated research requests");
+    const unauthHandoff = await fetch(`${bridge.url}/api/wt/v1/saarthi-handoff`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ protocolVersion: 1 }),
+    });
+    assert(unauthHandoff.status === 401, "mock bridge rejects unauthenticated handoff requests");
     const authorizedHealth = await fetch(`${bridge.url}/api/wt/v1/health`, {
       headers: { Authorization: `Bearer ${VERIFY_TOKEN}` },
     });

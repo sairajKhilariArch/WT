@@ -24,12 +24,14 @@ export const JARVIS_BRIDGE_PATHS = {
   health: "/api/wt/v1/health",
   chat: "/api/wt/v1/chat",
   research: "/api/wt/v1/research",
+  saarthiHandoff: "/api/wt/v1/saarthi-handoff",
 } as const;
 
 export const JARVIS_TOKEN_MAX_CHARS = 4096;
 export const JARVIS_MESSAGE_MAX_CHARS = 4000;
 export const JARVIS_RESEARCH_TOPIC_MAX_CHARS = 2000;
 export const JARVIS_RESEARCH_MAX_SOURCES = 3;
+export const JARVIS_SAARTHI_TASK_MAX_CHARS = 5000;
 export const JARVIS_REPLY_MAX_CHARS = 16000;
 export const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
@@ -73,9 +75,27 @@ export interface JarvisResearchRequest {
   };
 }
 
+export interface JarvisSaarthiHandoffRequest {
+  protocolVersion: typeof JARVIS_PROTOCOL_VERSION;
+  handoffId: string;
+  task: string;
+  client: {
+    name: "WTJSE";
+    version: string;
+  };
+}
+
 export interface JarvisChatResponse {
   protocolVersion: typeof JARVIS_PROTOCOL_VERSION;
   conversationId: string;
+  reply: string;
+  createdAt: string;
+}
+
+export interface JarvisSaarthiHandoffResponse {
+  protocolVersion: typeof JARVIS_PROTOCOL_VERSION;
+  handoffId: string;
+  accepted: boolean;
   reply: string;
   createdAt: string;
 }
@@ -216,7 +236,33 @@ export function validateResearchTopic(
   return { ok: true, topic: cleaned };
 }
 
+export function validateSaarthiHandoffTask(
+  value: unknown,
+): { ok: true; task: string } | { ok: false; error: string } {
+  if (typeof value !== "string") {
+    return { ok: false, error: "Enter a development task for JARVIS." };
+  }
+  const cleaned = value
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, " ")
+    .trim();
+  if (!cleaned) {
+    return { ok: false, error: "Enter a development task for JARVIS." };
+  }
+  if (cleaned.length > JARVIS_SAARTHI_TASK_MAX_CHARS) {
+    return {
+      ok: false,
+      error: `Development tasks are limited to ${JARVIS_SAARTHI_TASK_MAX_CHARS} characters.`,
+    };
+  }
+  return { ok: true, task: cleaned };
+}
+
 export function isValidConversationId(value: unknown): value is string {
+  return typeof value === "string" && CONVERSATION_ID_PATTERN.test(value);
+}
+
+export function isValidHandoffId(value: unknown): value is string {
   return typeof value === "string" && CONVERSATION_ID_PATTERN.test(value);
 }
 
@@ -332,6 +378,58 @@ export function validateJarvisChatResponse(
     response: {
       protocolVersion: JARVIS_PROTOCOL_VERSION,
       conversationId: value.conversationId,
+      reply,
+      createdAt: value.createdAt,
+    },
+  };
+}
+
+export function validateJarvisSaarthiHandoffResponse(
+  value: unknown,
+  expectedHandoffId: string,
+): { ok: true; response: JarvisSaarthiHandoffResponse } | { ok: false; error: string } {
+  if (!isRecord(value)) {
+    return { ok: false, error: "JARVIS returned an invalid handoff response." };
+  }
+  if (
+    !hasExactKeys(value, [
+      "protocolVersion",
+      "handoffId",
+      "accepted",
+      "reply",
+      "createdAt",
+    ])
+  ) {
+    return { ok: false, error: "JARVIS returned an invalid handoff response." };
+  }
+  if (value.protocolVersion !== JARVIS_PROTOCOL_VERSION) {
+    return { ok: false, error: "JARVIS returned an unsupported protocol version." };
+  }
+  if (
+    !isValidHandoffId(value.handoffId) ||
+    value.handoffId !== expectedHandoffId
+  ) {
+    return { ok: false, error: "JARVIS returned a mismatched handoff id." };
+  }
+  if (typeof value.accepted !== "boolean") {
+    return { ok: false, error: "JARVIS returned an invalid handoff status." };
+  }
+  if (typeof value.reply !== "string") {
+    return { ok: false, error: "JARVIS returned an invalid handoff reply." };
+  }
+  const reply = sanitizeReplyText(value.reply, JARVIS_REPLY_MAX_CHARS);
+  if (!reply) {
+    return { ok: false, error: "JARVIS returned an empty handoff reply." };
+  }
+  if (typeof value.createdAt !== "string" || Number.isNaN(Date.parse(value.createdAt))) {
+    return { ok: false, error: "JARVIS returned an invalid timestamp." };
+  }
+  return {
+    ok: true,
+    response: {
+      protocolVersion: JARVIS_PROTOCOL_VERSION,
+      handoffId: value.handoffId,
+      accepted: value.accepted,
       reply,
       createdAt: value.createdAt,
     },

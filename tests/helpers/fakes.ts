@@ -433,6 +433,11 @@ export interface FakeResearchRequest {
   sources: unknown[];
 }
 
+export interface FakeSaarthiHandoffRequest {
+  handoffId: string;
+  task: string;
+}
+
 export interface FakeSidePanelApi {
   api: SidePanelChromeApi;
   session: MemorySessionArea;
@@ -442,6 +447,7 @@ export interface FakeSidePanelApi {
   conversations: ConversationRecord[];
   chatRequests: FakeChatRequest[];
   researchRequests: FakeResearchRequest[];
+  saarthiHandoffRequests: FakeSaarthiHandoffRequest[];
   extractionCalls: number;
   openTabsCalls: number;
   extractTabPagesCalls: number[][];
@@ -450,6 +456,7 @@ export interface FakeSidePanelApi {
   setJarvisStatus(status: JarvisStatusPayload): void;
   setChatError(code: string, message: string): void;
   setResearchError(code: string, message: string): void;
+  setSaarthiHandoffError(code: string, message: string): void;
 }
 
 function summaryOf(record: ConversationRecord): ConversationSummary {
@@ -479,6 +486,9 @@ export function createSidePanelFake(
     tabPagesError?: { code: string; message: string };
     researchReply?: string;
     researchError?: { code: string; message: string };
+    saarthiHandoffReply?: string;
+    saarthiHandoffAccepted?: boolean;
+    saarthiHandoffError?: { code: string; message: string };
   } = {},
 ): FakeSidePanelApi {
   let lifecycle = options.lifecycle ?? sampleLifecycle();
@@ -486,6 +496,7 @@ export function createSidePanelFake(
   let jarvisStatus = options.jarvisStatus ?? sampleJarvisStatus();
   let chatError = options.chatError ?? null;
   let researchError = options.researchError ?? null;
+  let saarthiHandoffError = options.saarthiHandoffError ?? null;
   const session = new MemorySessionArea();
   if (typeof options.pendingPage === "string") {
     session.data.set("wtjse.pendingSidePanelPage.v1", options.pendingPage);
@@ -518,6 +529,7 @@ export function createSidePanelFake(
   const conversations: ConversationRecord[] = options.conversations ?? [];
   const chatRequests: FakeChatRequest[] = [];
   const researchRequests: FakeResearchRequest[] = [];
+  const saarthiHandoffRequests: FakeSaarthiHandoffRequest[] = [];
   const extractTabPagesCalls: number[][] = [];
   let openTabsCalls = 0;
   let extractionCalls = 0;
@@ -658,6 +670,56 @@ export function createSidePanelFake(
               historySaved,
             });
           }
+          case "SEND_JARVIS_SAARTHI_HANDOFF": {
+            const payload = request.payload;
+            saarthiHandoffRequests.push({
+              handoffId: payload.handoffId,
+              task: payload.task,
+            });
+            if (saarthiHandoffError) {
+              return fail(saarthiHandoffError.code, saarthiHandoffError.message);
+            }
+            const accepted = options.saarthiHandoffAccepted !== false;
+            const reply =
+              options.saarthiHandoffReply ??
+              "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.";
+            let historySaved = false;
+            if (settingsState.current.privacy.storeConversationHistory) {
+              historySaved = true;
+              const now = new Date().toISOString();
+              const userText = `Saarthi handoff: ${payload.task}`;
+              const newMessages = [
+                {
+                  id: `msg-user-${conversations.length}-${Date.now()}`,
+                  role: "user" as const,
+                  text: userText,
+                  createdAt: now,
+                },
+                {
+                  id: `msg-assistant-${conversations.length}-${Date.now()}`,
+                  role: "assistant" as const,
+                  text: reply,
+                  createdAt: now,
+                },
+              ];
+              const record: ConversationRecord = {
+                id: payload.handoffId,
+                title: userText.slice(0, 60),
+                createdAt: now,
+                updatedAt: now,
+                messages: newMessages,
+                messageCount: newMessages.length,
+              };
+              conversations.unshift(record);
+            }
+            return ok("JARVIS_SAARTHI_HANDOFF", {
+              handoffId: payload.handoffId,
+              accepted,
+              reply,
+              createdAt: new Date().toISOString(),
+              historySaved,
+            });
+          }
           case "LIST_OPEN_TABS":
             openTabsCalls += 1;
             if (options.openTabsError) return fail(options.openTabsError.code, options.openTabsError.message);
@@ -767,6 +829,7 @@ export function createSidePanelFake(
     conversations,
     chatRequests,
     researchRequests,
+    saarthiHandoffRequests,
     extractTabPagesCalls,
     get extractionCalls() {
       return extractionCalls;
@@ -788,6 +851,9 @@ export function createSidePanelFake(
     },
     setResearchError(code, message) {
       researchError = { code, message };
+    },
+    setSaarthiHandoffError(code, message) {
+      saarthiHandoffError = { code, message };
     },
   };
 }

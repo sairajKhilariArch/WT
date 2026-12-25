@@ -5,6 +5,7 @@ import {
   type ExtensionRequest,
   type ExtensionRequestType,
   type JarvisChatPayload,
+  type JarvisSaarthiHandoffPayload,
   type NoPayloadRequestType,
   type PayloadRequestMap,
   type PayloadRequestType,
@@ -199,6 +200,21 @@ export async function sendJarvisResearch(
     runtime,
     "SEND_JARVIS_RESEARCH",
     "JARVIS_RESEARCH",
+    input,
+  );
+}
+
+export async function sendJarvisSaarthiHandoff(
+  runtime: RuntimeClientLike,
+  input: {
+    handoffId: string;
+    task: string;
+  },
+): Promise<JarvisSaarthiHandoffPayload> {
+  return requestData<"SEND_JARVIS_SAARTHI_HANDOFF", JarvisSaarthiHandoffPayload>(
+    runtime,
+    "SEND_JARVIS_SAARTHI_HANDOFF",
+    "JARVIS_SAARTHI_HANDOFF",
     input,
   );
 }

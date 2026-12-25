@@ -5,11 +5,13 @@
 //   GET  /api/wt/v1/health
 //   POST /api/wt/v1/chat
 //   POST /api/wt/v1/research
+//   POST /api/wt/v1/saarthi-handoff
 //
 // It listens only on 127.0.0.1 and requires a bearer token. It is a test
 // double, not JARVIS: it has no AI, no model calls, no persistence and no
 // connection to Saarthi Studio. The research endpoint is a mock stand-in for
-// JARVIS-owned research orchestration.
+// JARVIS-owned research orchestration. The Saarthi handoff endpoint only
+// records that JARVIS prepared a handoff; it never submits a Saarthi task.
 //
 // Usage:
 //   bun run mock:jarvis
@@ -101,6 +103,41 @@ function validatePageContextShape(context) {
   }
   if (pageText !== null && (typeof pageText !== "string" || pageText.length > 8000)) {
     return "Invalid page text.";
+  }
+  return null;
+}
+
+function validateSaarthiHandoffBody(body) {
+  if (!isRecord(body)) return "Body must be an object.";
+  const allowed = ["protocolVersion", "handoffId", "task", "client"];
+  if (!hasExactKeys(body, allowed)) {
+    return "Body has an invalid shape.";
+  }
+  if (body.protocolVersion !== PROTOCOL_VERSION) {
+    return "Unsupported protocol version.";
+  }
+  if (
+    typeof body.handoffId !== "string" ||
+    !CONVERSATION_ID_PATTERN.test(body.handoffId)
+  ) {
+    return "Invalid handoff id.";
+  }
+  if (
+    typeof body.task !== "string" ||
+    !body.task.trim() ||
+    body.task.length > 5000
+  ) {
+    return "Invalid development task.";
+  }
+  if (
+    !isRecord(body.client) ||
+    !hasExactKeys(body.client, ["name", "version"]) ||
+    body.client.name !== "WTJSE" ||
+    typeof body.client.version !== "string" ||
+    !body.client.version ||
+    body.client.version.length > 32
+  ) {
+    return "Invalid client metadata.";
   }
   return null;
 }
@@ -356,6 +393,48 @@ export function createMockJarvisBridge(options = {}) {
           topicLength: body.topic.length,
           sourceCount: body.sources.length,
           sources: sourceSummaries,
+        },
+      );
+      return;
+    }
+
+    if (url.pathname === "/api/wt/v1/saarthi-handoff") {
+      if (method !== "POST") {
+        finish(405, { error: { code: "method_not_allowed", message: "Use POST." } });
+        return;
+      }
+      const contentType = request.headers["content-type"] ?? "";
+      if (typeof contentType !== "string" || !contentType.toLowerCase().startsWith("application/json")) {
+        finish(415, { error: { code: "unsupported_media_type", message: "Use application/json." } });
+        return;
+      }
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        finish(error.status ?? 400, {
+          error: { code: error.code ?? "bad_request", message: error.message },
+        });
+        return;
+      }
+      const invalid = validateSaarthiHandoffBody(body);
+      if (invalid) {
+        finish(400, { error: { code: "invalid_request", message: invalid } });
+        return;
+      }
+      finish(
+        200,
+        {
+          protocolVersion: PROTOCOL_VERSION,
+          handoffId: body.handoffId,
+          accepted: true,
+          reply: "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.",
+          createdAt: new Date().toISOString(),
+        },
+        {
+          handoffId: body.handoffId,
+          accepted: true,
+          taskLength: body.task.length,
         },
       );
       return;

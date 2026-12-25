@@ -9,6 +9,7 @@ import {
   validateChatMessage,
   validateJarvisResearchSources,
   validateResearchTopic,
+  validateSaarthiHandoffTask,
 } from "../communication/jarvis-contract";
 import { normalizeSettings, STORAGE_KEYS } from "../shared/settings";
 import type { ExtensionSettings } from "../shared/types";
@@ -224,6 +225,50 @@ export function createBackgroundController(
         }
         return okResponse(message.requestId, "JARVIS_RESEARCH", {
           conversationId: result.response.conversationId,
+          reply: result.response.reply,
+          createdAt: result.response.createdAt,
+          historySaved,
+        });
+      }
+      case "SEND_JARVIS_SAARTHI_HANDOFF": {
+        const cleanedTask = validateSaarthiHandoffTask(message.payload.task);
+        if (!cleanedTask.ok) {
+          return createExtensionErrorResponse(
+            message.requestId,
+            "JARVIS_INVALID_REQUEST",
+            cleanedTask.error,
+          );
+        }
+        const result = await jarvis.sendSaarthiHandoff({
+          handoffId: message.payload.handoffId,
+          task: cleanedTask.task,
+          extensionVersion: api.runtime.getManifest().version,
+        });
+        if (!result.ok) {
+          return createExtensionErrorResponse(
+            message.requestId,
+            result.code,
+            result.error,
+          );
+        }
+        let historySaved = false;
+        try {
+          const settings = await readSettings();
+          if (settings.privacy.storeConversationHistory) {
+            historySaved = await conversations.saveExchange({
+              conversationId: message.payload.handoffId,
+              userText: `Saarthi handoff: ${cleanedTask.task}`,
+              assistantText: result.response.reply,
+            });
+          }
+        } catch (error) {
+          logger.warn(
+            `[WTJSE] JARVIS Saarthi handoff was not saved to local history: ${safeLogError(error)}`,
+          );
+        }
+        return okResponse(message.requestId, "JARVIS_SAARTHI_HANDOFF", {
+          handoffId: result.response.handoffId,
+          accepted: result.response.accepted,
           reply: result.response.reply,
           createdAt: result.response.createdAt,
           historySaved,

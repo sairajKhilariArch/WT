@@ -2,9 +2,9 @@
 
 WTJSE is the independent browser extension layer for **JARVIS** and **Saarthi Studio**. It connects Google Chrome and Microsoft Edge (Chromium) to those products without merging them.
 
-**Phase 3 status: implemented and verified.** Version `0.3.0` keeps the Phase 2 local JARVIS bridge, explicit page context and opt-in local history, and adds an explicit Open Tabs metadata view, user-selected cross-tab capture, privacy filtering and JARVIS-orchestrated research through the proposed local bridge. JARVIS and Saarthi Studio were not modified.
+**Phase 4 status: implemented and verified.** Version `0.4.0` keeps the Phase 1–3 extension, local JARVIS bridge, explicit page and cross-tab context, JARVIS research and opt-in local history, and adds a JARVIS-orchestrated **Send to Saarthi** handoff. WTJSE sends only a reviewed task text to local JARVIS; JARVIS owns Saarthi credentials, project choice, confirmation and all Saarthi calls. JARVIS and Saarthi Studio were not modified.
 
-**Important limitation:** JARVIS itself has no browser-facing local bridge API yet (reviewed at commit `11e6bf8`). WTJSE implements the client side of the proposed contract and verifies it against `scripts/mock-jarvis-bridge.mjs`. A matching JARVIS-side bridge must be added to JARVIS separately. Real JARVIS conversations and research have not been live-tested.
+**Important limitation:** JARVIS itself has no browser-facing local bridge API yet (reviewed at commit `11e6bf8`). WTJSE implements the client side of the proposed contract and verifies it against `scripts/mock-jarvis-bridge.mjs`. A matching JARVIS-side bridge and JARVIS-side Saarthi handoff handling must be added to JARVIS separately. Real JARVIS conversations, research and Saarthi handoffs have not been live-tested, and no Saarthi run is started by WTJSE.
 
 ## Product boundaries
 
@@ -13,20 +13,20 @@ WTJSE, JARVIS and Saarthi Studio remain three independent products. Their reposi
 | Product | Owns | Does not own in WTJSE |
 |---|---|---|
 | **WTJSE** (this repository) | Browser extension UI, popup, side panel, explicit tab and page context, browser-to-JARVIS transport, opt-in local extension history | AI reasoning, canonical conversations/memory, research reasoning, software development, project execution |
-| **JARVIS** | AI reasoning, natural language understanding, user conversations, memory, browser information analysis, research orchestration, communication with Saarthi Studio, and the future JARVIS-side bridge endpoint | Browser extension UI, direct page extraction |
+| **JARVIS** | AI reasoning, natural language understanding, user conversations, memory, browser information analysis, research orchestration, Saarthi credentials, project choice, handoff confirmation, communication with Saarthi Studio, and the future JARVIS-side bridge endpoint | Browser extension UI, direct page extraction |
 | **Saarthi Studio** | Project and workspace management, software development, task execution, builds, tests and result reporting | Browser extension duties |
 
 WTJSE never executes software development tasks. All future Saarthi operations must be orchestrated by JARVIS through the existing authenticated JARVIS–Saarthi integration. WTJSE does not store Saarthi credentials or call Saarthi directly, and it never calls an LLM provider directly.
 
-## Features implemented in Phase 3
+## Features implemented in Phase 4
 
-- Chrome Manifest V3 extension for Chrome and Microsoft Edge (single shared codebase, version `0.3.0`).
+- Chrome Manifest V3 extension for Chrome and Microsoft Edge (single shared codebase, version `0.4.0`).
 - TypeScript source with strict type checking; lightweight Bun build producing `dist/`.
-- Background service worker with lifecycle tracking, bounded event history, error recording and validated message routing for Phases 1–3.
+- Background service worker with lifecycle tracking, bounded event history, error recording and validated message routing for Phases 1–4.
 - **Proposed JARVIS bridge contract v1** (`docs/JARVIS_BRIDGE_CONTRACT.md`):
   - Loopback HTTP only (`http://127.0.0.1:<port>` or `http://localhost:<port>`, explicit port, no path/query/credentials). Default placeholder `http://127.0.0.1:8765` is never used until saved by the user.
   - Bearer token stored only in `chrome.storage.session` (`wtjse.jarvis.token.v1`), never in local settings, UI responses, logs or webpage scripts.
-  - Background-only `fetch` to `GET /api/wt/v1/health`, `POST /api/wt/v1/chat` and `POST /api/wt/v1/research`, with strict request/response validation, timeouts, error mapping and secret redaction.
+  - Background-only `fetch` to `GET /api/wt/v1/health`, `POST /api/wt/v1/chat`, `POST /api/wt/v1/research` and `POST /api/wt/v1/saarthi-handoff`, with strict request/response validation, timeouts, error mapping and secret redaction.
 - **Ask JARVIS conversation UI**: bridge status/check, JARVIS replies rendered as plain text, new conversation, attached-context panel, message validation and message preservation on errors.
 - **Explicit Current Page capture**:
   - Website access is optional and requested only from **Grant access to all websites**, **Read current page**, or **Read selected tabs**.
@@ -43,24 +43,30 @@ WTJSE never executes software development tasks. All future Saarthi operations m
   - The user enters a research topic (up to 2000 characters) and clicks **Start research** to send the topic and filtered source contexts to JARVIS through `POST /api/wt/v1/research`. JARVIS owns research orchestration; WTJSE never calls an LLM provider or Saarthi.
   - Captured source text is held in side-panel memory only, cleared after a successful request or by **Clear sources**, and is never saved to local history. Selection changes clear old previews and require an explicit re-read.
   - JARVIS replies are rendered as plain text.
+- **Send to Saarthi (JARVIS-orchestrated handoff)**:
+  - The Send to Saarthi page and the popup **Send to Saarthi** quick action open an explicit handoff form with live JARVIS connection status, a task textarea (up to 5000 characters) and **Send handoff to JARVIS**. Nothing is sent automatically.
+  - The request contains only `protocolVersion`, a generated `handoffId` (`handoff-` prefix), the sanitized task text and client metadata. WTJSE sends no page context, project id, permission flags or Saarthi credentials.
+  - JARVIS owns the Saarthi connection, project/workspace choice, fixed task permissions (`allowWrites=false`, `allowCommands=false`, `autoApprove=false`, `allowMcp=false`), the prepared draft and the explicit confirmation in JARVIS. WTJSE never creates projects, activates workspaces, submits Saarthi tasks, approves actions or cancels runs.
+  - `accepted: true` means JARVIS prepared the handoff for review; it does not mean a Saarthi run started. `accepted: false` means JARVIS did not prepare it and the reply explains why. Replies are rendered as plain text.
+  - The result card states the boundary and whether the reply was saved. The task field clears after a successful reply; errors keep the task for correction.
 - **Opt-in local history**:
   - Off by default (`storeConversationHistory: false`); enabled only from Settings.
   - Stored locally in the extension under `wtjse.conversations.v1`, bounded to 30 conversations, 100 messages per conversation and 16000 characters per message.
-  - Supports list, open, delete and clear all. Never stores page context, page text, selections, source URLs, titles or credentials. Saved research exchanges store only the topic as `Research: <topic>` and the reply.
-- **Popup Phase 3**: real JARVIS status, enabled **Ask JARVIS**, **Read current page** and **Research topic** quick actions (the last opens the Research page), **Open side panel** and **Settings**.
+  - Supports list, open, delete and clear all. Never stores page context, page text, selections, source URLs, titles, permissions or credentials. Saved research exchanges store only the topic as `Research: <topic>` and the reply. Saved handoff exchanges store only `Saarthi handoff: <task>` and the JARVIS reply.
+- **Popup Phase 4**: real JARVIS status, enabled **Ask JARVIS**, **Read current page**, **Research topic** and **Send to Saarthi** quick actions (the last two open their side-panel pages), **Open side panel** and **Settings**.
 - **Settings**: JARVIS bridge address/token form with Save connection, Check connection and Clear token; separate local JARVIS access and website access controls; opt-in local history checkbox; permission and privacy explanations.
-- **Local mock bridge**: `bun run mock:jarvis` starts a loopback-only test double implementing health, chat and research endpoints with bearer auth, strict payload validation and fixed mock replies (no AI, no persistence, no Saarthi connection).
-- **87 automated tests** and updated two-pass headless Chrome/Edge verification.
+- **Local mock bridge**: `bun run mock:jarvis` starts a loopback-only test double implementing health, chat, research and Saarthi handoff endpoints with bearer auth, strict payload validation and fixed mock replies (no AI, no persistence, no Saarthi connection). The handoff reply says that a mock handoff was prepared and that no Saarthi task was submitted.
+- **94 automated tests** and updated two-pass headless Chrome/Edge verification.
 - Documentation: `README.md`, `PROJECT_DOCUMENTATION.md`, `docs/JARVIS_BRIDGE_CONTRACT.md`.
 
 ## Intentionally deferred
 
-The following are **not implemented** in Phase 3:
+The following are **not implemented** in Phase 4:
 
-- A JARVIS-side bridge endpoint in JARVIS (separate approval required).
-- Automatic page capture, continuous webpage monitoring, automatic tab refresh/listening or automatic message sending.
+- A JARVIS-side bridge endpoint or JARVIS-side Saarthi handoff draft/confirmation handling in JARVIS (separate approval required).
+- Automatic page capture, continuous webpage monitoring, automatic tab refresh/listening or automatic message, research or handoff sending.
 - Direct LLM provider calls, API keys, OAuth or remote JARVIS access.
-- Saarthi integration, project creation, development task submission or the Send to Saarthi workflow (Phase 4 placeholder only).
+- Direct Saarthi integration from WTJSE: WTJSE never holds Saarthi credentials, chooses projects, creates projects, activates workspaces, submits Saarthi runs, approves actions, cancels runs or executes development tasks.
 - Voice commands, streaming replies, attachments or tool calling.
 - Browser memory synchronization (JARVIS owns memory).
 - Real browser optional-permission dialog automation in headless verification; permission request/deny/revoke behavior is unit-tested.
@@ -117,6 +123,7 @@ WT/
 │   │   ├── history-controller.ts
 │   │   ├── open-tabs-controller.ts
 │   │   ├── research-controller.ts
+│   │   ├── send-to-saarthi-controller.ts
 │   │   ├── sidepanel-api.ts
 │   │   └── sidepanel.ts
 │   ├── security/
@@ -182,7 +189,7 @@ The loadable extension is in `dist/`. Keep `src/`, `tests/` and `scripts/` for d
 bun run mock:jarvis
 ```
 
-The mock bridge listens on `http://127.0.0.1:8765` and prints a random session token. Paste the URL and token into WTJSE **Settings → JARVIS connection**, grant local JARVIS access and click **Save connection**. Use `WTJSE_MOCK_JARVIS_PORT` or `WTJSE_MOCK_JARVIS_TOKEN` to override defaults. The mock research reply reports how many sources it received. It is a test double, not JARVIS.
+The mock bridge listens on `http://127.0.0.1:8765` and prints a random session token. Paste the URL and token into WTJSE **Settings → JARVIS connection**, grant local JARVIS access and click **Save connection**. Use `WTJSE_MOCK_JARVIS_PORT` or `WTJSE_MOCK_JARVIS_TOKEN` to override defaults. The mock research reply reports how many sources it received. The mock handoff reply reports that a handoff was prepared and that no Saarthi task was submitted. It is a test double, not JARVIS.
 
 ## Dependency and supply-chain safety
 
@@ -200,7 +207,7 @@ bun run typecheck       # strict TypeScript check; no emit
 bun run build:dev       # development build with linked source maps
 bun run build:prod      # production build (minified, no source maps)
 bun run build           # alias for production build
-bun test                # rebuild production output, then run all 87 tests
+bun test                # rebuild production output, then run all 94 tests
 bun run check           # typecheck + production build + tests
 bun run mock:jarvis     # start the local mock JARVIS bridge
 bun run verify:browser  # optional live headless Chrome/Edge verification
@@ -208,14 +215,14 @@ bun run verify:browser  # optional live headless Chrome/Edge verification
 
 `bun run verify:browser` launches an installed Chromium browser with a temporary headless profile and uses CDP `Extensions.loadUnpacked`. Branded Google Chrome 137+ ignores `--load-extension`. Set `WTJSE_BROWSER_PATH` to test a specific browser executable (for example EdgeCore `msedge.exe`).
 
-### Live verification results (Phase 3)
+### Live verification results (Phase 4)
 
 - **Google Chrome 159.0.8154.113 headless:** PASS in two passes:
-  1. Real `dist/`: Phase 3 UI at `v0.3.0`, optional website/local JARVIS permissions start ungranted, history and collection switches off, no token stored, popup quick actions (including Research) navigate the side panel, side-panel navigation and ungranted defaults work.
-  2. Same built runtime with a temporary test-only manifest that pre-grants optional host permissions: mock bridge health/authenticated save, popup reload shows Connected, explicit page capture filters forms/script/URL token into a preview, attach does not send, live chat sends filtered context and receives a mock reply, history-off does not save, **Open Tabs lists two fixture tabs with filtered URLs, up to three tabs can be selected, selected tabs open in Research, explicit Read selected tabs extracts and previews both fixtures without sending, Start research sends two filtered sources to `POST /api/wt/v1/research` and shows the plain-text reply, source previews clear after send, no page text or token enters local storage**, history opt-in saves/opens/clears, token cleared from session storage.
+  1. Real `dist/`: Phase 4 UI at `v0.4.0`, optional website/local JARVIS permissions start ungranted, history and collection switches off, no token stored, popup quick actions (including Research and Send to Saarthi) navigate the side panel, side-panel navigation, initial hidden handoff result card and ungranted defaults work.
+  2. Same built runtime with a temporary test-only manifest that pre-grants optional host permissions: mock bridge health/authenticated save, popup reload shows Connected, explicit page capture filters forms/script/URL token into a preview, attach does not send, live chat sends filtered context and receives a mock reply, history-off does not save, **Open Tabs lists two fixture tabs with filtered URLs, up to three tabs can be selected, selected tabs open in Research, explicit Read selected tabs extracts and previews both fixtures without sending, Start research sends two filtered sources to `POST /api/wt/v1/research` and shows the plain-text reply, source previews clear after send, no page text or token enters local storage; navigating to Send to Saarthi sends nothing, an explicit handoff posts only the task length to `POST /api/wt/v1/saarthi-handoff`, shows the mock reply and boundary note, clears the task and saves nothing while history is off; after history opt-in a second handoff saves only `Saarthi handoff: Saved handoff task` and the reply, no token, page text, permissions or project fields enter local storage**, local history opens the saved chat and handoff entries, history clears, token is cleared from session storage, and the mock bridge rejects unauthenticated handoff requests with `401`.
 - **Microsoft Edge 159.0.4402.78 headless:** PASS with the same two-pass checks.
 
-Headless browsers cannot accept optional permission dialogs. The pre-granted temporary manifest copy is test-only and uses the same built extension code; real click-to-request optional permissions are covered by unit tests, not a real browser dialog. The live bridge is the mock bridge; real JARVIS was not available to test.
+Headless browsers cannot accept optional permission dialogs. The pre-granted temporary manifest copy is test-only and uses the same built extension code; real click-to-request optional permissions are covered by unit tests, not a real browser dialog. The live bridge is the mock bridge; real JARVIS and Saarthi Studio were not available to test, so the JARVIS-side Saarthi handoff preparation and confirmation were not live-tested.
 
 ## Permissions
 
@@ -242,12 +249,13 @@ No `host_permissions` are declared and nothing is requested at install. The user
 
 - **Bridge token:** stored only in `chrome.storage.session`. It is never stored in local settings/history, returned to the UI, exposed to webpage scripts or content scripts, or logged. Only the background service worker attaches it to loopback requests. Clearing the token removes it immediately; it also ends with the browser session.
 - **Trusted messages:** the background accepts internal messages only from WTJSE extension pages. Messages from web pages, content scripts, other extensions and external sources are rejected. External messaging (`onMessageExternal`) is not registered.
-- **Strict validation:** requests, payloads and responses are validated against exact schemas. Unknown fields, wrong protocol versions, invalid request IDs, invalid tab IDs, invalid URLs/tokens, oversized topics/sources/replies and mismatched conversation IDs are rejected. Research is limited to 3 sources, 2000-character topics, 8000-character page text per source and 2000-character selection per source.
-- **Network:** `fetch` exists only in the background JARVIS service and only targets the configured loopback origin at fixed health/chat/research paths. No LLM provider calls, no Saarthi calls, no WebSocket/XHR, no remote endpoints. Build tests enforce this.
+- **Strict validation:** requests, payloads and responses are validated against exact schemas. Unknown fields, wrong protocol versions, invalid request IDs, invalid tab IDs, invalid URLs/tokens, oversized topics/sources/tasks/replies and mismatched conversation or handoff IDs are rejected. Research is limited to 3 sources, 2000-character topics, 8000-character page text per source and 2000-character selection per source. Handoff tasks are trimmed/sanitized and limited to 5000 characters; handoff requests accept only `protocolVersion`, `handoffId`, `task` and `client`.
+- **Network:** `fetch` exists only in the background JARVIS service and only targets the configured loopback origin at fixed health/chat/research/saarthi-handoff paths. No LLM provider calls, no Saarthi calls, no WebSocket/XHR, no remote endpoints. Build tests enforce this.
+- **Saarthi handoff privacy:** explicit click only; task text is not logged or stored while history is off; no page context, project id, permission flags or Saarthi credentials are sent. JARVIS owns the Saarthi connection, project choice, fixed permissions, draft and confirmation. WTJSE has no Saarthi token or Saarthi endpoint.
 - **Open Tabs privacy:** only explicit **Refresh tabs** queries tab metadata. Only HTTP/HTTPS non-incognito tabs are listed; titles and URLs are sanitized and capped at 50 tabs. No page text is read on this page; nothing is sent from Open Tabs.
 - **Cross-tab page capture:** explicit selection (max 3) and explicit **Read selected tabs** only; no manifest content script; no background page reads; content script strips forms/inputs/textareas/selects/buttons/editable/script/style/iframe/canvas/SVG; background filters each snapshot, strips URL credentials/sensitive query params/fragments, bounds text and selection, and shows a preview before send. Page text and source URLs are never saved to local history.
 - **Local history:** off by default; opt-in only; bounded; never stores page content, selections, source URLs or credentials. Saved research exchanges contain only the `Research: <topic>` text and reply. Saved conversations can be deleted individually or cleared.
 - **Safe rendering:** no HTML is built from strings. UI updates use `textContent`; extension pages have no inline scripts, inline handlers or inline styles and use strict self-only CSP.
-- **No automatic behavior:** no monitoring, automatic tab refresh, automatic page capture, automatic message/research sending or Saarthi integration. Everything beyond lifecycle/status requests happens only on explicit user clicks.
+- **No automatic behavior:** no monitoring, automatic tab refresh, automatic page capture, automatic message/research/handoff sending or Saarthi integration. Everything beyond lifecycle/status requests happens only on explicit user clicks.
 
 See `PROJECT_DOCUMENTATION.md` for full architecture, contracts, data bounds, testing and limitations, and `docs/JARVIS_BRIDGE_CONTRACT.md` for the proposed bridge contract.

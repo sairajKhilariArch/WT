@@ -164,7 +164,11 @@ test("popup initializes statuses, version and action controls", async () => {
   doc.element("quick-research-button").click();
   await flushAsync();
   assert.equal(fake.sessionWrites.at(-1)?.["wtjse.pendingSidePanelPage.v1"], "research");
-  assert.equal(fake.opened.length, 5);
+
+  doc.element("quick-saarthi-button").click();
+  await flushAsync();
+  assert.equal(fake.sessionWrites.at(-1)?.["wtjse.pendingSidePanelPage.v1"], "send-to-saarthi");
+  assert.equal(fake.opened.length, 6);
 });
 
 test("popup shows connected JARVIS state and reports errors without throwing", async () => {
@@ -956,4 +960,133 @@ test("research handles denied access, errors, clearing sources and saved history
   assert.match(listErrorDoc.element("open-tabs-error").textContent, /could not read the open tabs/);
   assert.equal(listErrorDoc.element("open-tabs-list").children.length, 0);
   assert.equal(listErrorDoc.element("open-tabs-empty").hidden, false);
+});
+
+test("Send to Saarthi sends an explicit handoff only to JARVIS and validates input", async () => {
+  const { doc, pages } = createSidePanelDoc();
+  const fake = createSidePanelFake({
+    jarvisGranted: true,
+    jarvisStatus: CONNECTED_JARVIS,
+  });
+  const controller = await initializeSidePanel(doc as unknown as Document, fake.api);
+  assert.equal(doc.element("saarthi-jarvis-status-label").textContent, "Connected");
+  assert.equal(doc.element("saarthi-handoff-result-card").hidden, true);
+  assert.equal(fake.saarthiHandoffRequests.length, 0, "no handoff is sent automatically");
+  assert.equal(doc.element("send-saarthi-handoff-button").disabled, false);
+  assert.equal(doc.element("send-saarthi-handoff-button").textContent, "Send handoff to JARVIS");
+
+  controller.navigate("send-to-saarthi");
+  assert.equal(pages.find((page) => page.dataset.page === "send-to-saarthi")?.hidden, false);
+  assert.equal(fake.saarthiHandoffRequests.length, 0);
+
+  doc.element("send-saarthi-handoff-button").click();
+  await flushMany(2);
+  assert.equal(fake.saarthiHandoffRequests.length, 0);
+  assert.match(doc.element("saarthi-handoff-error").textContent, /Enter a development task for JARVIS\./);
+  assert.equal(doc.element("saarthi-handoff-error").hidden, false);
+
+  doc.element("saarthi-handoff-task").value = "  Add a health check endpoint.\r\n";
+  doc.element("send-saarthi-handoff-button").click();
+  await flushMany();
+  assert.equal(fake.saarthiHandoffRequests.length, 1);
+  const request = fake.saarthiHandoffRequests[0]!;
+  assert.match(request.handoffId, /^handoff-[A-Za-z0-9-]+$/);
+  assert.equal(request.task, "Add a health check endpoint.");
+  assert.equal(doc.element("saarthi-handoff-result-card").hidden, false);
+  assert.equal(
+    doc.element("saarthi-handoff-result-text").textContent,
+    "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.",
+  );
+  assert.match(
+    doc.element("saarthi-handoff-result-note").textContent,
+    /JARVIS prepared the handoff\. Review and confirm it in JARVIS\. WTJSE did not submit a Saarthi task\./,
+  );
+  assert.match(doc.element("saarthi-handoff-result-note").textContent, /Local history is off/);
+  assert.match(
+    doc.element("saarthi-handoff-status").textContent,
+    /Handoff reply received\. Local history is off, so it was not saved\./,
+  );
+  assert.equal(doc.element("saarthi-handoff-error").hidden, true);
+  assert.equal(doc.element("saarthi-handoff-task").value, "");
+  assert.equal(doc.element("send-saarthi-handoff-button").disabled, false);
+  assert.equal(doc.element("send-saarthi-handoff-button").textContent, "Send handoff to JARVIS");
+  assert.equal(fake.conversations.length, 0);
+});
+
+test("Send to Saarthi handles not-prepared replies, errors and opt-in history", async () => {
+  const historyDoc = createSidePanelDoc().doc;
+  const historyFake = createSidePanelFake({
+    jarvisGranted: true,
+    jarvisStatus: CONNECTED_JARVIS,
+    settings: { privacy: { ...createSettingsPrivacy(), storeConversationHistory: true } },
+    saarthiHandoffReply: "Draft ready in JARVIS.",
+  });
+  await initializeSidePanel(historyDoc as unknown as Document, historyFake.api);
+  historyDoc.element("saarthi-handoff-task").value = "Add a settings page";
+  historyDoc.element("send-saarthi-handoff-button").click();
+  await flushMany();
+  assert.equal(historyFake.saarthiHandoffRequests.length, 1);
+  assert.equal(historyFake.conversations.length, 1);
+  assert.equal(historyFake.conversations[0]?.title, "Saarthi handoff: Add a settings page");
+  assert.equal(historyFake.conversations[0]?.messages[0]?.text, "Saarthi handoff: Add a settings page");
+  assert.equal(historyFake.conversations[0]?.messages[1]?.text, "Draft ready in JARVIS.");
+  assert.match(historyDoc.element("saarthi-handoff-result-note").textContent, /Saved to local history\./);
+  assert.match(
+    historyDoc.element("saarthi-handoff-status").textContent,
+    /Handoff reply received and saved to local history\./,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(historyFake.conversations),
+    /bridge-token|password|SAARTHI_HOST_TOKEN|allowWrites|permissions/i,
+  );
+
+  const errorDoc = createSidePanelDoc().doc;
+  const errorFake = createSidePanelFake({
+    jarvisGranted: true,
+    jarvisStatus: CONNECTED_JARVIS,
+    saarthiHandoffError: {
+      code: "JARVIS_UNAVAILABLE",
+      message: "Cannot reach the local JARVIS bridge.",
+    },
+  });
+  await initializeSidePanel(errorDoc as unknown as Document, errorFake.api);
+  errorDoc.element("saarthi-handoff-task").value = "Keep this task";
+  errorDoc.element("send-saarthi-handoff-button").click();
+  await flushMany();
+  assert.equal(errorFake.saarthiHandoffRequests.length, 1);
+  assert.match(errorDoc.element("saarthi-handoff-error").textContent, /Cannot reach the local JARVIS bridge\./);
+  assert.equal(errorDoc.element("saarthi-handoff-error").dataset.tone, "error");
+  assert.equal(errorDoc.element("saarthi-handoff-status").hidden, true);
+  assert.equal(errorDoc.element("saarthi-handoff-result-card").hidden, true);
+  assert.equal(errorDoc.element("saarthi-handoff-task").value, "Keep this task");
+  assert.equal(errorDoc.element("send-saarthi-handoff-button").disabled, false);
+  assert.equal(errorDoc.element("send-saarthi-handoff-button").textContent, "Send handoff to JARVIS");
+
+  const noDoc = createSidePanelDoc().doc;
+  const noFake = createSidePanelFake({
+    jarvisGranted: true,
+    jarvisStatus: CONNECTED_JARVIS,
+    saarthiHandoffAccepted: false,
+    saarthiHandoffReply: "No Saarthi project is available. Nothing was submitted.",
+  });
+  await initializeSidePanel(noDoc as unknown as Document, noFake.api);
+  noDoc.element("saarthi-handoff-task").value = "Add tests";
+  noDoc.element("send-saarthi-handoff-button").click();
+  await flushMany();
+  assert.equal(noDoc.element("saarthi-handoff-result-card").hidden, false);
+  assert.equal(
+    noDoc.element("saarthi-handoff-result-text").textContent,
+    "No Saarthi project is available. Nothing was submitted.",
+  );
+  assert.match(noDoc.element("saarthi-handoff-result-note").textContent, /JARVIS did not prepare the handoff/);
+  assert.match(noDoc.element("saarthi-handoff-result-note").textContent, /WTJSE did not submit a Saarthi task/);
+
+  const longDoc = createSidePanelDoc().doc;
+  const longFake = createSidePanelFake({ jarvisGranted: true, jarvisStatus: CONNECTED_JARVIS });
+  await initializeSidePanel(longDoc as unknown as Document, longFake.api);
+  longDoc.element("saarthi-handoff-task").value = "x".repeat(5001);
+  longDoc.element("send-saarthi-handoff-button").click();
+  await flushMany(2);
+  assert.equal(longFake.saarthiHandoffRequests.length, 0);
+  assert.match(longDoc.element("saarthi-handoff-error").textContent, /limited to 5000 characters/);
 });

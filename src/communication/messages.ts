@@ -13,6 +13,7 @@ import type {
 } from "../shared/types";
 import {
   isValidConversationId,
+  isValidHandoffId,
   JARVIS_REPLY_MAX_CHARS,
   JARVIS_RESEARCH_MAX_SOURCES,
   JARVIS_TOKEN_MAX_CHARS,
@@ -22,6 +23,7 @@ import {
   validateJarvisResearchSources,
   validateJarvisToken,
   validateResearchTopic,
+  validateSaarthiHandoffTask,
   type JarvisPageContext,
 } from "./jarvis-contract";
 
@@ -50,6 +52,11 @@ export interface SendJarvisResearchPayload {
   sources: JarvisPageContext[];
 }
 
+export interface SendJarvisSaarthiHandoffPayload {
+  handoffId: string;
+  task: string;
+}
+
 export interface ConversationPayload {
   conversationId: string;
 }
@@ -74,6 +81,7 @@ export type PayloadRequestType =
   | "SAVE_JARVIS_CONNECTION"
   | "SEND_JARVIS_MESSAGE"
   | "SEND_JARVIS_RESEARCH"
+  | "SEND_JARVIS_SAARTHI_HANDOFF"
   | "EXTRACT_TAB_PAGES"
   | "GET_CONVERSATION"
   | "DELETE_CONVERSATION"
@@ -85,6 +93,7 @@ export interface PayloadRequestMap {
   SAVE_JARVIS_CONNECTION: JarvisConnectionPayload;
   SEND_JARVIS_MESSAGE: SendJarvisMessagePayload;
   SEND_JARVIS_RESEARCH: SendJarvisResearchPayload;
+  SEND_JARVIS_SAARTHI_HANDOFF: SendJarvisSaarthiHandoffPayload;
   EXTRACT_TAB_PAGES: { tabIds: number[] };
   GET_CONVERSATION: ConversationPayload;
   DELETE_CONVERSATION: ConversationPayload;
@@ -139,6 +148,14 @@ export interface JarvisChatPayload {
   historySaved: boolean;
 }
 
+export interface JarvisSaarthiHandoffPayload {
+  handoffId: string;
+  accepted: boolean;
+  reply: string;
+  createdAt: string;
+  historySaved: boolean;
+}
+
 export type ExtensionResponse =
   | {
       source: typeof EXTENSION_MESSAGE_SOURCE;
@@ -182,6 +199,14 @@ export type ExtensionResponse =
       ok: true;
       type: "JARVIS_RESEARCH";
       data: JarvisChatPayload;
+    }
+  | {
+      source: typeof EXTENSION_MESSAGE_SOURCE;
+      protocolVersion: typeof PROTOCOL_VERSION;
+      requestId: string;
+      ok: true;
+      type: "JARVIS_SAARTHI_HANDOFF";
+      data: JarvisSaarthiHandoffPayload;
     }
   | {
       source: typeof EXTENSION_MESSAGE_SOURCE;
@@ -269,6 +294,7 @@ const PAYLOAD_REQUEST_TYPES = new Set<PayloadRequestType>([
   "SAVE_JARVIS_CONNECTION",
   "SEND_JARVIS_MESSAGE",
   "SEND_JARVIS_RESEARCH",
+  "SEND_JARVIS_SAARTHI_HANDOFF",
   "EXTRACT_TAB_PAGES",
   "GET_CONVERSATION",
   "DELETE_CONVERSATION",
@@ -400,6 +426,29 @@ function isJarvisChatData(value: unknown): value is JarvisChatPayload {
   return (
     hasExactKeys(value, ["conversationId", "reply", "createdAt", "historySaved"]) &&
     isValidConversationId(value.conversationId) &&
+    typeof value.reply === "string" &&
+    value.reply.length > 0 &&
+    value.reply.length <= JARVIS_REPLY_MAX_CHARS + 1 &&
+    typeof value.createdAt === "string" &&
+    !Number.isNaN(Date.parse(value.createdAt)) &&
+    typeof value.historySaved === "boolean"
+  );
+}
+
+function isJarvisSaarthiHandoffData(
+  value: unknown,
+): value is JarvisSaarthiHandoffPayload {
+  if (!isRecord(value)) return false;
+  return (
+    hasExactKeys(value, [
+      "handoffId",
+      "accepted",
+      "reply",
+      "createdAt",
+      "historySaved",
+    ]) &&
+    isValidHandoffId(value.handoffId) &&
+    typeof value.accepted === "boolean" &&
     typeof value.reply === "string" &&
     value.reply.length > 0 &&
     value.reply.length <= JARVIS_REPLY_MAX_CHARS + 1 &&
@@ -610,6 +659,18 @@ function validateRequestPayload(
       }
       return { ok: true };
     }
+    case "SEND_JARVIS_SAARTHI_HANDOFF": {
+      if (!hasExactKeys(payload, ["handoffId", "task"])) {
+        return { ok: false, error: "Send handoff payload has an invalid shape." };
+      }
+      if (!isValidHandoffId(payload.handoffId)) {
+        return { ok: false, error: "Invalid handoff id." };
+      }
+      if (!validateSaarthiHandoffTask(payload.task).ok) {
+        return { ok: false, error: "Invalid development task." };
+      }
+      return { ok: true };
+    }
     case "EXTRACT_TAB_PAGES": {
       if (!hasExactKeys(payload, ["tabIds"]) || !Array.isArray(payload.tabIds)) {
         return { ok: false, error: "Extract tabs payload has an invalid shape." };
@@ -727,6 +788,8 @@ export function validateExtensionResponse(
     case "JARVIS_CHAT":
     case "JARVIS_RESEARCH":
       return isJarvisChatData(value.data);
+    case "JARVIS_SAARTHI_HANDOFF":
+      return isJarvisSaarthiHandoffData(value.data);
     case "PAGE_CONTEXT":
       return isBrowserContextRecord(value.data);
     case "OPEN_TABS":

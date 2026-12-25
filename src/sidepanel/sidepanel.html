@@ -17,7 +17,7 @@
           <h1>WTJSE</h1>
         </div>
         <div class="header-actions">
-          <span class="badge badge-accent">Phase 3 · Research workspace</span>
+          <span class="badge badge-accent">Phase 4 · Saarthi handoff</span>
           <button type="button" class="btn btn-quiet btn-small" id="refresh-status-button">Refresh status</button>
         </div>
       </header>
@@ -57,16 +57,16 @@
             <span class="nav-glyph" aria-hidden="true">⚙</span>
             <span>Settings</span>
           </button>
-          <p class="nav-note">Phase 3 adds explicit Open Tabs, selected cross-tab context and JARVIS-orchestrated research. Send to Saarthi remains Phase 4.</p>
+          <p class="nav-note">Phase 4 adds the JARVIS-orchestrated Saarthi handoff. WTJSE sends only your task text to local JARVIS and never calls Saarthi directly.</p>
         </nav>
 
         <main class="sidepanel-main" id="main-content" tabindex="-1">
           <p class="message" id="sidepanel-error" role="alert" hidden></p>
 
           <section class="page" id="page-home" data-page="home">
-            <p class="page-kicker">Phase 3 · Research workspace</p>
+            <p class="page-kicker">Phase 4 · Saarthi handoff</p>
             <h1>Local JARVIS, with explicit browser context.</h1>
-            <p class="page-lead">WTJSE is the independent browser extension layer for JARVIS and Saarthi Studio. Phase 3 adds an explicit Open Tabs overview, filtered cross-tab context and research orchestration through the local JARVIS bridge.</p>
+            <p class="page-lead">WTJSE is the independent browser extension layer for JARVIS and Saarthi Studio. Phase 4 adds a reviewed development handoff from the browser to local JARVIS. JARVIS owns the Saarthi connection, project choice and confirmation.</p>
 
             <div class="status-grid" aria-label="WTJSE status overview">
               <div class="card">
@@ -120,12 +120,12 @@
             </div>
 
             <div class="card">
-              <h2 class="card-title">Phase 3 boundary</h2>
-              <p class="card-note">WTJSE can talk only to a local JARVIS bridge that you configure. Tab metadata is listed only on click. Page content is read only after an explicit click and sent only when you press Send or Start research. No continuous monitoring, Saarthi calls or automatic transmission exist.</p>
+              <h2 class="card-title">Phase 4 boundary</h2>
+              <p class="card-note">WTJSE can talk only to a local JARVIS bridge that you configure. Tab metadata is listed only on click. Page content is read only after an explicit click and sent only when you press Send, Start research or Send handoff to JARVIS. No continuous monitoring, Saarthi calls or automatic transmission exist.</p>
               <ul class="future-list">
                 <li><strong>Implemented in Phase 2:</strong> local JARVIS bridge connection and session-only token, conversation UI, explicit page context with permission flow, opt-in local conversation history.</li>
                 <li><strong>Implemented in Phase 3:</strong> explicit Open Tabs metadata view, user-selected cross-tab capture (up to three tabs), privacy filtering before any request, JARVIS-orchestrated research endpoint and research workspace.</li>
-                <li><strong>Phase 4:</strong> JARVIS-orchestrated Saarthi handoff. JARVIS owns reasoning, conversations and memory; WTJSE never calls Saarthi directly.</li>
+                <li><strong>Implemented in Phase 4:</strong> Send to Saarthi sends a reviewed task handoff to local JARVIS. JARVIS owns project choice, confirmation, Saarthi credentials and the authenticated Saarthi call. WTJSE never executes development tasks or calls Saarthi directly.</li>
               </ul>
             </div>
           </section>
@@ -149,7 +149,7 @@
                   </div>
                 </li>
               </ul>
-              <p class="card-note">Bridge contract: <code>GET /api/wt/v1/health</code>, <code>POST /api/wt/v1/chat</code> and <code>POST /api/wt/v1/research</code> on <code>127.0.0.1</code> or <code>localhost</code>. The JARVIS-side bridge endpoint is not yet implemented in JARVIS; see <code>docs/JARVIS_BRIDGE_CONTRACT.md</code>.</p>
+              <p class="card-note">Bridge contract: <code>GET /api/wt/v1/health</code>, <code>POST /api/wt/v1/chat</code>, <code>POST /api/wt/v1/research</code> and <code>POST /api/wt/v1/saarthi-handoff</code> on <code>127.0.0.1</code> or <code>localhost</code>. The JARVIS-side bridge endpoint is not yet implemented in JARVIS; see <code>docs/JARVIS_BRIDGE_CONTRACT.md</code>.</p>
             </div>
 
             <div class="card chat-card">
@@ -335,16 +335,53 @@
           </section>
 
           <section class="page" id="page-send-to-saarthi" data-page="send-to-saarthi" hidden>
-            <p class="page-kicker">Phase 4+</p>
+            <p class="page-kicker">Phase 4 · JARVIS-orchestrated handoff</p>
             <h1>Send to Saarthi</h1>
-            <p class="page-lead">WTJSE never executes software development tasks.</p>
-            <div class="placeholder-box">
-              <h2>JARVIS-orchestrated handoff placeholder</h2>
-              <p>All future Saarthi Studio operations must be orchestrated by JARVIS through the existing authenticated JARVIS-Saarthi integration. WTJSE does not hold Saarthi credentials or call Saarthi directly.</p>
-              <ul class="future-list">
-                <li>JARVIS prepares the reviewed development request.</li>
-                <li>Existing authenticated JARVIS-Saarthi flow handles execution.</li>
-                <li>No project creation or task submission from WTJSE.</li>
+            <p class="page-lead">Prepare one development request for JARVIS. WTJSE sends only your task text to local JARVIS. JARVIS checks its Saarthi connection, chooses or confirms the project, prepares the handoff and asks you to confirm in JARVIS. WTJSE never executes software development tasks and never calls Saarthi.</p>
+
+            <div class="card">
+              <div class="section-heading-row">
+                <h2 class="card-title">JARVIS connection</h2>
+                <span class="field-hint">Handoff bridge: <code>POST /api/wt/v1/saarthi-handoff</code></span>
+              </div>
+              <ul class="status-list" aria-live="polite">
+                <li class="status-row" id="saarthi-jarvis-status-row" data-state="disconnected">
+                  <span class="status-indicator" aria-hidden="true"></span>
+                  <div class="status-copy">
+                    <span class="status-label" id="saarthi-jarvis-status-label">Not connected</span>
+                    <p class="status-detail" id="saarthi-jarvis-status-detail">Configure the local bridge in Settings, then check the connection.</p>
+                  </div>
+                </li>
+              </ul>
+              <p class="card-note">The handoff endpoint is part of the proposed local JARVIS bridge contract. A JARVIS-side bridge endpoint is not implemented in JARVIS yet; see <code>docs/JARVIS_BRIDGE_CONTRACT.md</code>.</p>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">1. Describe the development task</h2>
+              <label class="field-label" for="saarthi-handoff-task">Development task for JARVIS</label>
+              <textarea id="saarthi-handoff-task" class="text-input chat-input" rows="5" maxlength="5000" placeholder="Describe what should be built or changed, and where…"></textarea>
+              <p class="message" id="saarthi-handoff-error" role="alert" hidden></p>
+              <p class="message" id="saarthi-handoff-status" role="status" hidden></p>
+              <div class="settings-actions">
+                <button type="button" class="btn btn-primary btn-small" id="send-saarthi-handoff-button">Send handoff to JARVIS</button>
+              </div>
+              <p class="card-note">Nothing is sent until you click Send handoff to JARVIS. Do not include passwords, API keys, tokens or private keys in the task text.</p>
+            </div>
+
+            <div class="card" id="saarthi-handoff-result-card" hidden>
+              <h2 class="card-title">JARVIS handoff reply</h2>
+              <p class="saarthi-handoff-result-text" id="saarthi-handoff-result-text"></p>
+              <p class="card-note" id="saarthi-handoff-result-note"></p>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">JARVIS-orchestrated handoff boundary</h2>
+              <ul class="permission-list">
+                <li>WTJSE sends only the task text and a generated handoff id to local JARVIS. It sends no Saarthi credentials, project ids or permission flags.</li>
+                <li>JARVIS owns the Saarthi connection, project choice, workspace activation, user confirmation and the authenticated Saarthi Host API call.</li>
+                <li>JARVIS prepares the reviewed request and requires explicit confirmation in JARVIS. No Saarthi run starts from WTJSE. WTJSE never creates projects, activates workspaces, submits tasks, approves actions or cancels runs.</li>
+                <li>JARVIS keeps Saarthi task permissions at writes off, commands off, automatic approval off and MCP off. WTJSE cannot change them.</li>
+                <li>If local history is on, only <code>Saarthi handoff: &lt;task&gt;</code> and the JARVIS reply are saved. Local history never stores Saarthi credentials.</li>
               </ul>
             </div>
           </section>
@@ -372,7 +409,7 @@
           <section class="page" id="page-settings" data-page="settings" hidden>
             <p class="page-kicker">Settings</p>
             <h1>Settings</h1>
-            <p class="page-lead">JARVIS bridge configuration, local history, optional permissions and the Phase 3 privacy boundary.</p>
+            <p class="page-lead">JARVIS bridge configuration, local history, optional permissions and the Phase 4 privacy boundary.</p>
 
             <div class="settings-grid">
               <div class="card">
@@ -380,7 +417,7 @@
                 <dl class="detail-list">
                   <div>
                     <dt>Version</dt>
-                    <dd id="settings-version">v0.3.0</dd>
+                    <dd id="settings-version">v0.4.0</dd>
                   </div>
                   <div>
                     <dt>Lifecycle</dt>
@@ -458,7 +495,8 @@
               <div class="card">
                 <h2 class="card-title">Privacy and security</h2>
                 <ul class="permission-list">
-                  <li>No automatic page reads, continuous monitoring or automatic sending. Tab listing, source reads and research requests happen only on explicit clicks.</li>
+                  <li>No automatic page reads, continuous monitoring or automatic sending. Tab listing, source reads, research and Saarthi handoff requests happen only on explicit clicks.</li>
+                  <li>Send to Saarthi sends only task text and a handoff id to local JARVIS. JARVIS owns Saarthi credentials, project choice, confirmation and execution; WTJSE never calls Saarthi.</li>
                   <li>Form values, passwords, cookies, storage and credentials are never read or collected.</li>
                   <li>The JARVIS bridge token stays in background session storage and is never exposed to webpage scripts.</li>
                   <li>All JARVIS traffic goes only to a loopback address that you configure; WTJSE never calls an LLM provider or Saarthi directly.</li>
@@ -476,7 +514,7 @@
         <span class="status-pill" id="footer-extension-state">Extension: Starting…</span>
         <span class="status-pill" id="footer-jarvis-state">JARVIS: Not connected</span>
         <span class="status-pill" id="footer-monitoring-state">Monitoring: Off</span>
-        <span class="footer-note">Phase 3 · explicit capture only</span>
+        <span class="footer-note">Phase 4 · explicit capture and handoff only</span>
       </footer>
     </div>
     <script type="module" src="sidepanel.js"></script>

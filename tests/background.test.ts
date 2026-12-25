@@ -636,6 +636,149 @@ test("background controller routes Phase 3 open tabs, selected page extraction a
   );
 });
 
+test("background controller routes Phase 4 Saarthi handoff and history without Saarthi credentials", async () => {
+  const fake = createBackgroundFake();
+  fake.permissionsState.jarvisGranted = true;
+  let handoffStatus: 200 | 401 = 200;
+  const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    fetchCalls.push({ url, init: init ?? {} });
+    if (url.endsWith("/health")) {
+      return jsonResponse({
+        protocolVersion: JARVIS_PROTOCOL_VERSION,
+        service: "jarvis",
+        status: "ok",
+        model: "local-model",
+      });
+    }
+    if (url.endsWith("/api/wt/v1/saarthi-handoff")) {
+      if (handoffStatus === 401) {
+        return jsonResponse({ error: { code: "auth" } }, 401);
+      }
+      const body = JSON.parse(String(init?.body)) as { handoffId: string };
+      return jsonResponse({
+        protocolVersion: JARVIS_PROTOCOL_VERSION,
+        handoffId: body.handoffId,
+        accepted: true,
+        reply: "JARVIS prepared the handoff. Confirm it in JARVIS.",
+        createdAt: "2026-12-25T12:00:00.000Z",
+      });
+    }
+    return jsonResponse({}, 404);
+  };
+  const controller = createBackgroundController(fake.api, fake.logger, { fetchImpl });
+  await controller.initialize();
+  const saved = await send(
+    controller,
+    createExtensionRequest(
+      "SAVE_JARVIS_CONNECTION",
+      { baseUrl: "http://127.0.0.1:8765", token: "bridge-token-123" },
+      "req-p4-save01",
+    ),
+  );
+  assert.equal(saved.ok, true);
+
+  const localKeysBefore = [...fake.local.data.keys()].sort();
+  const sessionKeysBefore = [...fake.session.data.keys()].sort();
+  const unsaved = await send(
+    controller,
+    createExtensionRequest(
+      "SEND_JARVIS_SAARTHI_HANDOFF",
+      {
+        handoffId: "handoff-bg-0001",
+        task: "  Add a health check endpoint.  ",
+      },
+      "req-p4-hand01",
+    ),
+  );
+  assert.equal(unsaved.ok, true);
+  if (unsaved.ok && unsaved.type === "JARVIS_SAARTHI_HANDOFF") {
+    assert.equal(unsaved.data.handoffId, "handoff-bg-0001");
+    assert.equal(unsaved.data.accepted, true);
+    assert.equal(unsaved.data.reply, "JARVIS prepared the handoff. Confirm it in JARVIS.");
+    assert.equal(unsaved.data.historySaved, false);
+  } else {
+    assert.fail("expected JARVIS_SAARTHI_HANDOFF");
+  }
+  assert.deepEqual([...fake.local.data.keys()].sort(), localKeysBefore);
+  assert.deepEqual([...fake.session.data.keys()].sort(), sessionKeysBefore);
+  const firstCall = fetchCalls.find((call) =>
+    call.url.endsWith("/api/wt/v1/saarthi-handoff"),
+  );
+  assert.ok(firstCall);
+  const firstBody = JSON.parse(String(firstCall?.init.body)) as Record<string, any>;
+  assert.deepEqual(Object.keys(firstBody).sort(), ["client", "handoffId", "protocolVersion", "task"]);
+  assert.equal(firstBody.protocolVersion, 1);
+  assert.equal(firstBody.handoffId, "handoff-bg-0001");
+  assert.equal(firstBody.task, "Add a health check endpoint.");
+  assert.deepEqual(firstBody.client, { name: "WTJSE", version: "1.2.3" });
+  assert.equal("projectId" in firstBody, false);
+  assert.equal("permissions" in firstBody, false);
+  assert.equal("credentials" in firstBody, false);
+  assert.equal("context" in firstBody, false);
+  assert.equal(
+    (firstCall?.init.headers as Record<string, string>).Authorization,
+    "Bearer bridge-token-123",
+  );
+
+  handoffStatus = 401;
+  const authFailed = await send(
+    controller,
+    createExtensionRequest(
+      "SEND_JARVIS_SAARTHI_HANDOFF",
+      { handoffId: "handoff-bg-0002", task: "Will fail auth" },
+      "req-p4-hand02",
+    ),
+  );
+  assert.equal(authFailed.ok, false);
+  if (!authFailed.ok) assert.equal(authFailed.code, "JARVIS_AUTHENTICATION_FAILED");
+  handoffStatus = 200;
+
+  await send(
+    controller,
+    createExtensionRequest(
+      "UPDATE_SETTINGS",
+      { storeConversationHistory: true },
+      "req-p4-settings01",
+    ),
+  );
+  const savedHandoff = await send(
+    controller,
+    createExtensionRequest(
+      "SEND_JARVIS_SAARTHI_HANDOFF",
+      { handoffId: "handoff-bg-0003", task: "Saved handoff task" },
+      "req-p4-hand03",
+    ),
+  );
+  assert.equal(savedHandoff.ok, true);
+  if (savedHandoff.ok && savedHandoff.type === "JARVIS_SAARTHI_HANDOFF") {
+    assert.equal(savedHandoff.data.historySaved, true);
+  } else {
+    assert.fail("expected JARVIS_SAARTHI_HANDOFF with history");
+  }
+  const storedConversation = await send(
+    controller,
+    createExtensionRequest(
+      "GET_CONVERSATION",
+      { conversationId: "handoff-bg-0003" },
+      "req-p4-conv01",
+    ),
+  );
+  assert.equal(storedConversation.ok, true);
+  if (storedConversation.ok && storedConversation.type === "CONVERSATION") {
+    assert.equal(storedConversation.data.title, "Saarthi handoff: Saved handoff task");
+    assert.equal(storedConversation.data.messages[0]?.text, "Saarthi handoff: Saved handoff task");
+    assert.equal(storedConversation.data.messages[1]?.text, "JARVIS prepared the handoff. Confirm it in JARVIS.");
+  } else {
+    assert.fail("expected CONVERSATION");
+  }
+  const storedHistory = JSON.stringify(fake.local.data.get(STORAGE_KEYS.conversations));
+  assert.doesNotMatch(storedHistory, /bridge-token-123|saarthi_host|SAARTHI_HOST_TOKEN|allowWrites|allowCommands|projectId/i);
+  const logText = fake.logs.map((entry) => entry.message).join("\n");
+  assert.doesNotMatch(logText, /bridge-token-123|health check endpoint|Saved handoff task|Will fail auth/);
+});
+
 test("background controller rejects untrusted senders and invalid message payloads", async () => {
   const fake = createBackgroundFake();
   const controller = createBackgroundController(fake.api, fake.logger);

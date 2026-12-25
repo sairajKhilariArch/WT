@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildJarvisPageContext,
+  isValidHandoffId,
   JARVIS_PROTOCOL_VERSION,
   normalizeJarvisBaseUrl,
   validateChatMessage,
@@ -9,8 +10,10 @@ import {
   validateJarvisHealthResponse,
   validateJarvisPageContext,
   validateJarvisResearchSources,
+  validateJarvisSaarthiHandoffResponse,
   validateJarvisToken,
   validateResearchTopic,
+  validateSaarthiHandoffTask,
 } from "../src/communication/jarvis-contract";
 import {
   createJarvisService,
@@ -47,6 +50,20 @@ function chatOk(conversationId: string, reply = "Answer from JARVIS."): Response
     conversationId,
     reply,
     createdAt: "2026-12-24T12:00:00.000Z",
+  });
+}
+
+function handoffOk(
+  handoffId: string,
+  reply = "JARVIS prepared the handoff. Confirm it in JARVIS.",
+  accepted = true,
+): Response {
+  return jsonResponse({
+    protocolVersion: JARVIS_PROTOCOL_VERSION,
+    handoffId,
+    accepted,
+    reply,
+    createdAt: "2026-12-25T12:00:00.000Z",
   });
 }
 
@@ -172,6 +189,54 @@ test("page context built for JARVIS strips URL secrets and bounds text", () => {
   assert.equal(validateJarvisResearchSources([source, source, source, source]), false);
   assert.equal(validateJarvisResearchSources([{ ...source, url: "javascript:alert(1)" }]), false);
   assert.equal(validateJarvisResearchSources(null), false);
+});
+
+test("Saarthi handoff task and response validation enforce exact shape and bounds", () => {
+  const cleaned = validateSaarthiHandoffTask("  Add a health check\r\nendpoint\u0000  ");
+  assert.equal(cleaned.ok, true);
+  if (cleaned.ok) assert.equal(cleaned.task, "Add a health check\nendpoint");
+  assert.equal(validateSaarthiHandoffTask("   ").ok, false);
+  assert.equal(validateSaarthiHandoffTask("x".repeat(5001)).ok, false);
+  assert.equal(validateSaarthiHandoffTask("x".repeat(5000)).ok, true);
+  assert.equal(isValidHandoffId("handoff-test-0001"), true);
+  assert.equal(isValidHandoffId("bad id"), false);
+
+  const good = validateJarvisSaarthiHandoffResponse(
+    {
+      protocolVersion: 1,
+      handoffId: "handoff-test-0001",
+      accepted: true,
+      reply: "  Handoff prepared.  ",
+      createdAt: "2026-12-25T12:00:00.000Z",
+    },
+    "handoff-test-0001",
+  );
+  assert.equal(good.ok, true);
+  if (good.ok) {
+    assert.equal(good.response.accepted, true);
+    assert.equal(good.response.reply, "Handoff prepared.");
+  }
+  const notAccepted = validateJarvisSaarthiHandoffResponse(
+    {
+      protocolVersion: 1,
+      handoffId: "handoff-test-0001",
+      accepted: false,
+      reply: "No Saarthi project is available.",
+      createdAt: "2026-12-25T12:00:00.000Z",
+    },
+    "handoff-test-0001",
+  );
+  assert.equal(notAccepted.ok, true);
+  for (const [value, expectedId] of [
+    [{ protocolVersion: 1, handoffId: "handoff-other-0001", accepted: true, reply: "x", createdAt: "2026-12-25T12:00:00.000Z" }, "handoff-test-0001"],
+    [{ protocolVersion: 1, handoffId: "handoff-test-0001", accepted: "yes", reply: "x", createdAt: "2026-12-25T12:00:00.000Z" }, "handoff-test-0001"],
+    [{ protocolVersion: 1, handoffId: "handoff-test-0001", accepted: true, reply: "   ", createdAt: "2026-12-25T12:00:00.000Z" }, "handoff-test-0001"],
+    [{ protocolVersion: 1, handoffId: "handoff-test-0001", accepted: true, reply: "x", createdAt: "bad" }, "handoff-test-0001"],
+    [{ protocolVersion: 1, handoffId: "handoff-test-0001", accepted: true, reply: "x", createdAt: "2026-12-25T12:00:00.000Z", token: "leak" }, "handoff-test-0001"],
+    [null, "handoff-test-0001"],
+  ] as Array<[unknown, string]>) {
+    assert.equal(validateJarvisSaarthiHandoffResponse(value, expectedId).ok, false);
+  }
 });
 
 test("bridge health and chat responses are validated strictly", () => {
@@ -690,6 +755,195 @@ test("research reports missing configuration and permission without network traf
     topic: "Compare",
     sources,
     extensionVersion: "0.3.0",
+  });
+  assert.equal(permission.ok, false);
+  if (!permission.ok) assert.equal(permission.code, "JARVIS_PERMISSION_REQUIRED");
+  assert.equal(fetchCalls, 0);
+});
+
+test("Saarthi handoff sends only task text to the bridge and maps errors safely", async () => {
+  const fake = createBackgroundFake();
+  fake.permissionsState.jarvisGranted = true;
+  configureStoredConnection(fake);
+  const calls: FetchCall[] = [];
+  let mode:
+    | "ok"
+    | "not-accepted"
+    | "401"
+    | "mismatch"
+    | "bad-json"
+    | "server-error"
+    | "model" = "ok";
+  const service = createJarvisService(fake.api, fake.logger, {
+    fetchImpl: async (input, init) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      if (String(input).endsWith("/health")) return healthOk();
+      if (mode === "401") return jsonResponse({ error: { code: "auth" } }, 401);
+      if (mode === "mismatch") return handoffOk("handoff-other-0001");
+      if (mode === "bad-json") return new Response("not json", { status: 200 });
+      if (mode === "model") {
+        return jsonResponse(
+          { error: { code: "model_unavailable", message: "Load a model first." } },
+          503,
+        );
+      }
+      if (mode === "server-error") {
+        return jsonResponse(
+          {
+            error: {
+              code: "saarthi_unavailable",
+              message: "Saarthi is off for bridge-token-123 Bearer bridge-token-123",
+            },
+          },
+          503,
+        );
+      }
+      if (mode === "not-accepted") {
+        return handoffOk(
+          "handoff-test-0001",
+          "No Saarthi project is available. Nothing was submitted.",
+          false,
+        );
+      }
+      return handoffOk("handoff-test-0001");
+    },
+  });
+
+  const result = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "  Add a small health check endpoint.  ",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.response.handoffId, "handoff-test-0001");
+    assert.equal(result.response.accepted, true);
+    assert.equal(result.response.reply, "JARVIS prepared the handoff. Confirm it in JARVIS.");
+  }
+  const call = calls.find((item) => item.url.endsWith("/api/wt/v1/saarthi-handoff"));
+  assert.ok(call);
+  assert.equal(call?.init.method, "POST");
+  const headers = call?.init.headers as Record<string, string>;
+  assert.equal(headers.Authorization, "Bearer bridge-token-123");
+  assert.equal(headers["Content-Type"], "application/json");
+  const body = JSON.parse(String(call?.init.body)) as Record<string, any>;
+  assert.deepEqual(Object.keys(body).sort(), ["client", "handoffId", "protocolVersion", "task"]);
+  assert.equal(body.protocolVersion, 1);
+  assert.equal(body.handoffId, "handoff-test-0001");
+  assert.equal(body.task, "Add a small health check endpoint.");
+  assert.deepEqual(body.client, { name: "WTJSE", version: "0.4.0" });
+  assert.equal("projectId" in body, false);
+  assert.equal("permissions" in body, false);
+  assert.equal("context" in body, false);
+  assert.equal("token" in body, false);
+  const logs = fake.logs.map((entry) => entry.message).join("\n");
+  assert.doesNotMatch(logs, /bridge-token-123|health check endpoint/);
+
+  mode = "not-accepted";
+  const notAccepted = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(notAccepted.ok, true);
+  if (notAccepted.ok) {
+    assert.equal(notAccepted.response.accepted, false);
+    assert.match(notAccepted.response.reply, /No Saarthi project/);
+  }
+
+  mode = "401";
+  const authFailure = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(authFailure.ok, false);
+  if (!authFailure.ok) assert.equal(authFailure.code, "JARVIS_AUTHENTICATION_FAILED");
+
+  mode = "mismatch";
+  const mismatch = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(mismatch.ok, false);
+  if (!mismatch.ok) assert.equal(mismatch.code, "JARVIS_INVALID_RESPONSE");
+
+  mode = "bad-json";
+  const badJson = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(badJson.ok, false);
+  if (!badJson.ok) assert.equal(badJson.code, "JARVIS_INVALID_RESPONSE");
+
+  mode = "model";
+  const modelFailure = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(modelFailure.ok, false);
+  if (!modelFailure.ok) {
+    assert.equal(modelFailure.code, "JARVIS_MODEL_UNAVAILABLE");
+    assert.equal(modelFailure.error, "Load a model first.");
+  }
+
+  mode = "server-error";
+  const serverError = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(serverError.ok, false);
+  if (!serverError.ok) {
+    assert.equal(serverError.code, "JARVIS_UNAVAILABLE");
+    assert.doesNotMatch(serverError.error, /bridge-token-123/);
+    assert.match(serverError.error, /redacted/);
+  }
+
+  const callsBefore = calls.length;
+  const invalidId = await service.sendSaarthiHandoff({
+    handoffId: "bad id",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(invalidId.ok, false);
+  if (!invalidId.ok) assert.equal(invalidId.code, "JARVIS_INVALID_REQUEST");
+  const invalidTask = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "   ",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(invalidTask.ok, false);
+  if (!invalidTask.ok) assert.equal(invalidTask.code, "JARVIS_INVALID_REQUEST");
+  assert.equal(calls.length, callsBefore);
+});
+
+test("Saarthi handoff reports missing configuration and permission without network traffic", async () => {
+  const fake = createBackgroundFake();
+  let fetchCalls = 0;
+  const service = createJarvisService(fake.api, fake.logger, {
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      return healthOk();
+    },
+  });
+  const notConfigured = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
+  });
+  assert.equal(notConfigured.ok, false);
+  if (!notConfigured.ok) assert.equal(notConfigured.code, "JARVIS_NOT_CONFIGURED");
+
+  configureStoredConnection(fake);
+  fake.permissionsState.jarvisGranted = false;
+  const permission = await service.sendSaarthiHandoff({
+    handoffId: "handoff-test-0001",
+    task: "Add tests",
+    extensionVersion: "0.4.0",
   });
   assert.equal(permission.ok, false);
   if (!permission.ok) assert.equal(permission.code, "JARVIS_PERMISSION_REQUIRED");

@@ -49,6 +49,10 @@ import {
   createResearchController,
   type ResearchController,
 } from "./research-controller";
+import {
+  createSendToSaarthiController,
+  type SendToSaarthiController,
+} from "./send-to-saarthi-controller";
 import type {
   SessionStorageChange,
   SidePanelChromeApi,
@@ -160,6 +164,7 @@ export function createSidePanelController(
   let chatController: JarvisChatController;
   let historyController: HistoryController;
   let researchController: ResearchController;
+  let sendToSaarthiController: SendToSaarthiController;
 
   function renderStatuses(): void {
     const snapshot = buildStatusSnapshot(latestLifecycle, latestLifecycleError, {
@@ -175,6 +180,7 @@ export function createSidePanelController(
       setText(doc, "ask-jarvis-status-detail", snapshot.jarvis.detail);
     }
     renderStatusRow(doc, "research-jarvis", snapshot.jarvis);
+    renderStatusRow(doc, "saarthi-jarvis", snapshot.jarvis);
     setText(doc, "footer-jarvis-state", `JARVIS: ${snapshot.jarvis.label}`);
     setText(doc, "footer-monitoring-state", `Monitoring: ${snapshot.monitoring.label}`);
     setText(doc, "footer-extension-state", `Extension: ${snapshot.extension.label}`);
@@ -235,6 +241,7 @@ export function createSidePanelController(
       chatController.setHistoryEnabled(historyEnabled);
       historyController.setHistoryEnabled(historyEnabled);
       researchController.setHistoryEnabled(historyEnabled);
+      sendToSaarthiController.setHistoryEnabled(historyEnabled);
       const checkbox = byId<HTMLInputElement>(doc, "history-enabled-checkbox");
       if (checkbox) checkbox.checked = historyEnabled;
       const baseInput = byId<HTMLInputElement>(doc, "jarvis-base-url");
@@ -368,6 +375,14 @@ export function createSidePanelController(
     },
     onPermissionsChanged() {
       void refreshPermissions();
+    },
+  });
+
+  sendToSaarthiController = createSendToSaarthiController(doc, api, {
+    onConversationSaved() {
+      if (historyEnabled) {
+        void historyController.refresh();
+      }
     },
   });
 
@@ -530,6 +545,7 @@ export function createSidePanelController(
         chatController.setHistoryEnabled(historyEnabled);
         historyController.setHistoryEnabled(historyEnabled);
         researchController.setHistoryEnabled(historyEnabled);
+        sendToSaarthiController.setHistoryEnabled(historyEnabled);
         setBanner(
           doc,
           "history-settings-message",

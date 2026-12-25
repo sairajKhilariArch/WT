@@ -467,3 +467,60 @@ test("Phase 3 success and error responses are validated strictly", () => {
     assert.equal(validateExtensionResponse(candidate), false, `should reject ${JSON.stringify(candidate)}`);
   }
 });
+
+test("Phase 4 handoff requests and responses are validated strictly", () => {
+  const valid = createExtensionRequest(
+    "SEND_JARVIS_SAARTHI_HANDOFF",
+    {
+      handoffId: "handoff-test-0001",
+      task: "Add a small health check endpoint.",
+    },
+    "req-p4-0001",
+  );
+  assert.equal(validateExtensionMessage(valid).ok, true);
+  const base = valid as unknown as Record<string, any>;
+  const badRequests: unknown[] = [
+    { ...base, payload: undefined },
+    { ...base, payload: { handoffId: "handoff-test-0001", task: "   " } },
+    { ...base, payload: { handoffId: "handoff-test-0001", task: "x".repeat(5001) } },
+    { ...base, payload: { handoffId: "bad id", task: "Add tests" } },
+    { ...base, payload: { handoffId: "handoff-test-0001", task: "Add tests", projectId: "p1" } },
+    { ...base, payload: { handoffId: "handoff-test-0001", task: "Add tests", permissions: {} } },
+    { ...base, extra: true },
+  ];
+  for (const candidate of badRequests) {
+    const result = validateExtensionMessage(candidate);
+    assert.equal(result.ok, false, `should reject ${JSON.stringify(candidate)}`);
+  }
+
+  const responseBase = {
+    source: EXTENSION_MESSAGE_SOURCE,
+    protocolVersion: 1,
+    requestId: "req-p4-resp01",
+  };
+  const validResponse = {
+    ...responseBase,
+    ok: true,
+    type: "JARVIS_SAARTHI_HANDOFF",
+    data: {
+      handoffId: "handoff-test-0001",
+      accepted: true,
+      reply: "JARVIS prepared the handoff. Confirm it in JARVIS.",
+      createdAt: "2026-12-25T12:00:00.000Z",
+      historySaved: false,
+    },
+  };
+  assert.equal(validateExtensionResponse(validResponse), true);
+  const invalidResponses: unknown[] = [
+    { ...validResponse, data: { ...validResponse.data, handoffId: "bad id" } },
+    { ...validResponse, data: { ...validResponse.data, accepted: "yes" } },
+    { ...validResponse, data: { ...validResponse.data, reply: "" } },
+    { ...validResponse, data: { ...validResponse.data, createdAt: "bad" } },
+    { ...validResponse, data: { ...validResponse.data, historySaved: "no" } },
+    { ...validResponse, data: { ...validResponse.data, token: "leak" } },
+    { ...validResponse, data: { ...validResponse.data, permissions: {} } },
+  ];
+  for (const candidate of invalidResponses) {
+    assert.equal(validateExtensionResponse(candidate), false, `should reject ${JSON.stringify(candidate)}`);
+  }
+});

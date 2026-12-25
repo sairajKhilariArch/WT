@@ -18,7 +18,7 @@ export const SIDE_PANEL_PAGES: readonly SidePanelPageDefinition[] = [
     id: "home",
     label: "Home",
     title: "Home",
-    description: "Overview of the WTJSE extension and its Phase 3 research workspace.",
+    description: "Overview of the WTJSE extension, research workspace and Saarthi handoff.",
   },
   {
     id: "ask-jarvis",
@@ -48,7 +48,7 @@ export const SIDE_PANEL_PAGES: readonly SidePanelPageDefinition[] = [
     id: "send-to-saarthi",
     label: "Send to Saarthi",
     title: "Send to Saarthi",
-    description: "Development work will be delegated only through JARVIS in Phase 4.",
+    description: "Prepare a development handoff for JARVIS. WTJSE never calls Saarthi directly.",
   },
   {
     id: "history",

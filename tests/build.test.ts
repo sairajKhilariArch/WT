@@ -168,7 +168,8 @@ test("popup and side panel contain the required foundation structure", () => {
     "id=\"quick-ask-button\"",
     "id=\"quick-read-page-button\"",
     "id=\"quick-research-button\"",
-    "Phase 3",
+    "id=\"quick-saarthi-button\"",
+    "Phase 4",
   ]) {
     assert.ok(popup.includes(needle), `popup missing ${needle}`);
   }
@@ -223,6 +224,12 @@ test("popup and side panel contain the required foundation structure", () => {
     "id=\"research-topic\"",
     "id=\"start-research-button\"",
     "id=\"research-result-card\"",
+    "id=\"saarthi-jarvis-status-row\"",
+    "id=\"saarthi-handoff-task\"",
+    "id=\"send-saarthi-handoff-button\"",
+    "id=\"saarthi-handoff-result-card\"",
+    "id=\"saarthi-handoff-result-text\"",
+    "id=\"saarthi-handoff-result-note\"",
     "id=\"jarvis-base-url\"",
     "id=\"jarvis-token\"",
     "id=\"jarvis-local-access-status\"",
@@ -249,6 +256,7 @@ test("shared styling provides a dark responsive foundation for both interfaces",
   assert.match(components, /\.history-item/);
   assert.match(panelCss, /\.tab-item/);
   assert.match(panelCss, /\.research-source-item/);
+  assert.match(panelCss, /\.saarthi-handoff-result-text/);
   assert.match(theme, /:focus-visible/);
   assert.match(components, /\.btn-primary/);
   assert.match(popupCss, /width:\s*380px/);

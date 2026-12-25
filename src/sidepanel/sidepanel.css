@@ -432,7 +432,8 @@ body {
   white-space: pre-wrap;
 }
 
-.research-result-text {
+.research-result-text,
+.saarthi-handoff-result-text {
   margin: 8px 0;
   color: var(--wt-text);
   font-size: 0.82rem;
