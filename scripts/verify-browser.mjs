@@ -4,13 +4,14 @@
 // headless profile, so it does not touch the user's normal browser profile.
 //
 // Two passes run:
-//   1. The real dist/ artifact: Phase 2 UI, ungranted optional permissions and
+//   1. The real dist/ artifact: Phase 3 UI, ungranted optional permissions and
 //      no-token defaults.
 //   2. The same built runtime with a temporary test-only manifest that
 //      pre-grants the optional HTTP/HTTPS plus loopback host permissions,
 //      because headless browsers cannot accept optional permission dialogs.
 //      This exercises the live mock JARVIS bridge, explicit page extraction,
-//      chat, opt-in local history and token clearing end to end.
+//      chat, open tabs, selected cross-tab research, opt-in local history and
+//      token clearing end to end.
 //
 // Usage: bun scripts/verify-browser.mjs
 // Optional: WTJSE_BROWSER_PATH=C:\path\to\msedge.exe bun scripts/verify-browser.mjs
@@ -353,11 +354,11 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "popup Phase 2 initialization",
+      "popup Phase 3 initialization",
     );
     assert(popupState.title === "WTJSE", "popup title is WTJSE");
-    assert(popupState.version === "v0.2.0", "popup version is Phase 2");
-    assert(popupState.manifestVersion === "0.2.0", "manifest version is 0.2.0");
+    assert(popupState.version === "v0.3.0", "popup version is Phase 3");
+    assert(popupState.manifestVersion === "0.3.0", "manifest version is 0.3.0");
     assert(popupState.hasHostPermissions === false, "real manifest has no required host permissions");
     assert(popupState.extension === "Ready", "popup shows lifecycle Ready");
     assert(popupState.extensionState === "connected", "popup lifecycle state is connected");
@@ -366,7 +367,7 @@ async function verifyFoundationPass() {
     assert(popupState.pageLabel === "Not read", "current page starts not read");
     assert(popupState.quickAskDisabled === false, "Ask JARVIS quick action is enabled");
     assert(popupState.quickReadDisabled === false, "Read current page quick action is enabled");
-    assert(popupState.quickResearchDisabled === true, "Research quick action remains deferred");
+    assert(popupState.quickResearchDisabled === false, "Research quick action is enabled");
     assert(popupState.errorHidden === true, `no popup error shown: ${popupState.errorText}`);
     assert(popupTarget.exceptions.length === 0, "no popup runtime exceptions");
 
@@ -435,7 +436,7 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "side panel Phase 2 initialization",
+      "side panel Phase 3 initialization",
     );
     assert(panelState.title === "WTJSE — Home", "panel starts on Home");
     assert(panelState.current === "home", "Home navigation is active");
@@ -445,10 +446,10 @@ async function verifyFoundationPass() {
     assert(panelState.pageLabel === "Not read", "panel page not read initially");
     assert(panelState.siteAccess.startsWith("Not granted"), "real extension site access ungranted");
     assert(panelState.jarvisAccess.startsWith("Not granted"), "real extension local JARVIS ungranted");
-    assert(panelState.version === "v0.2.0", "panel version 0.2.0");
+    assert(panelState.version === "v0.3.0", "panel version 0.3.0");
     assert(panelState.historyChecked === false, "history checkbox off by default");
     assert(panelState.previewHidden === true, "page preview hidden initially");
-    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 2 pages and nav items");
+    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 3 pages and nav items");
     assert(panelState.siteGrantDisabled === false, "real site grant control enabled");
     assert(panelState.siteRevokeDisabled === true, "real site revoke disabled");
     assert(panelState.jarvisGrantDisabled === false, "real JARVIS grant control enabled");
@@ -499,6 +500,29 @@ async function verifyFoundationPass() {
       "popup quick action opens Ask JARVIS",
     );
     assert(navigated.current === "ask-jarvis", "panel follows popup Ask JARVIS action");
+    const researchClick = await evaluate(
+      popup,
+      `(async () => {
+        document.getElementById("quick-research-button").click();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return document.getElementById("popup-error")?.hidden ?? false;
+      })()`,
+    );
+    assert(researchClick === true, "popup Research quick action works");
+    const researchNavigated = await poll(
+      async () => {
+        const state = await evaluate(
+          panel,
+          `(() => ({
+            current: document.querySelector('.nav-item[aria-current="page"]')?.dataset.page ?? "",
+          }))()`,
+        );
+        return state.current === "research" ? state : null;
+      },
+      5000,
+      "popup quick action opens Research",
+    );
+    assert(researchNavigated.current === "research", "panel follows popup Research action");
     await poll(
       async () => {
         const targets = await browser.send("Target.getTargets");
@@ -512,17 +536,23 @@ async function verifyFoundationPass() {
       "MV3 service worker target",
     );
   });
-  console.log("Real dist Phase 2 UI and ungranted optional permissions: PASS");
+  console.log("Real dist Phase 3 UI and ungranted optional permissions: PASS");
 }
 
-function startFixtureServer() {
-  const html = `<!doctype html>
+function fixtureHtml(articleNumber) {
+  const isSecond = articleNumber === 2;
+  const title = isSecond ? "WTJSE Second Article" : "WTJSE Test Article";
+  const heading = isSecond ? "Second visible heading" : "Visible heading";
+  const paragraph = isSecond
+    ? "Second visible paragraph for cross-tab research."
+    : "Visible paragraph for WTJSE page context.";
+  return `<!doctype html>
 <html lang="en">
-  <head><meta charset="utf-8"><title>WTJSE Test Article</title></head>
+  <head><meta charset="utf-8"><title>${title}</title></head>
   <body>
     <main>
-      <h1>Visible heading</h1>
-      <p>Visible paragraph for WTJSE page context.</p>
+      <h1>${heading}</h1>
+      <p>${paragraph}</p>
       <form>
         <label>Password <input type="password" value="SECRET_FORM_VALUE"></label>
         <textarea>SECRET_TEXTAREA</textarea>
@@ -532,13 +562,18 @@ function startFixtureServer() {
     </main>
   </body>
 </html>`;
+}
+
+function startFixtureServer() {
   const server = createServer((request, response) => {
     if ((request.url ?? "").startsWith("/article")) {
+      const parsed = new URL(request.url ?? "/", "http://127.0.0.1");
+      const articleNumber = parsed.searchParams.get("article") === "2" ? 2 : 1;
       response.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
       });
-      response.end(html);
+      response.end(fixtureHtml(articleNumber));
       return;
     }
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
@@ -563,6 +598,9 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
     async ({ browser, openExtensionPage, attachExistingPage, openFixturePage }) => {
       const fixturePage = await openFixturePage(
         `${fixture.url}/article?article=1&token=SECRET_QUERY_TOKEN#frag`,
+      );
+      const secondFixturePage = await openFixturePage(
+        `${fixture.url}/article?article=2&token=SECRET_QUERY_TOKEN_2#frag`,
       );
       const popupTarget = await openExtensionPage("popup/popup.html");
       const popup = popupTarget.page;
@@ -812,6 +850,243 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(firstBridgeChat.context?.hasSelection === false, "bridge received no selection");
       assert(firstBridgeChat.messageLength === "What does the page say?".length, "bridge received the user message");
 
+      await evaluate(panel, `document.getElementById("nav-open-tabs").click()`);
+      const openTabsState = await evaluate(
+        panel,
+        `(async () => {
+          document.getElementById("refresh-open-tabs-button").click();
+          const deadline = Date.now() + 8000;
+          while (Date.now() < deadline) {
+            const items = document.querySelectorAll("#open-tabs-list .tab-item");
+            const error = document.getElementById("open-tabs-error")?.textContent?.trim() ?? "";
+            if (items.length >= 2 || error) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          const text = (id) => document.getElementById(id)?.textContent?.trim() ?? "";
+          const items = Array.from(document.querySelectorAll("#open-tabs-list .tab-item"));
+          return {
+            error: text("open-tabs-error"),
+            errorHidden: document.getElementById("open-tabs-error")?.hidden ?? false,
+            status: text("open-tabs-status"),
+            count: items.length,
+            entries: items.map((item) => ({
+              title: item.querySelector(".tab-title")?.textContent?.trim() ?? "",
+              url: item.querySelector(".tab-url")?.textContent?.trim() ?? "",
+            })),
+            selectionCount: text("open-tabs-selection-count"),
+            researchDisabled: document.getElementById("research-selected-tabs-button")?.disabled ?? true,
+          };
+        })()`,
+      );
+      assert(openTabsState.errorHidden === true && openTabsState.error === "", `open tabs failed: ${openTabsState.error}`);
+      assert(openTabsState.count >= 2, `open tab count: ${openTabsState.count}`);
+      const fixtureEntries = openTabsState.entries.filter(
+        (entry) => entry.title === "WTJSE Test Article" || entry.title === "WTJSE Second Article",
+      );
+      assert(fixtureEntries.length === 2, `fixture tab entries: ${JSON.stringify(openTabsState.entries)}`);
+      const fixturePort = new URL(fixture.url).port;
+      assert(
+        fixtureEntries.some((entry) => entry.url === `http://127.0.0.1:${fixturePort}/article?article=1`),
+        "first fixture tab URL is sanitized",
+      );
+      assert(
+        fixtureEntries.some((entry) => entry.url === `http://127.0.0.1:${fixturePort}/article?article=2`),
+        "second fixture tab URL is sanitized",
+      );
+      assert(!JSON.stringify(openTabsState.entries).includes("SECRET_"), "open tab metadata excludes secrets");
+      assert(openTabsState.status.includes("No page text was read"), `open tab status: ${openTabsState.status}`);
+      assert(openTabsState.selectionCount === "0 selected · up to 3", "zero tabs selected initially");
+      assert(openTabsState.researchDisabled === true, "research action disabled before selection");
+
+      const selectedTabs = await evaluate(
+        panel,
+        `(() => {
+          const items = Array.from(document.querySelectorAll("#open-tabs-list .tab-item"));
+          const targets = items.filter((item) => {
+            const title = item.querySelector(".tab-title")?.textContent?.trim() ?? "";
+            return title === "WTJSE Test Article" || title === "WTJSE Second Article";
+          });
+          for (const item of targets) {
+            const box = item.querySelector(".tab-checkbox");
+            if (box && !box.checked) box.click();
+          }
+          const text = (id) => document.getElementById(id)?.textContent?.trim() ?? "";
+          return {
+            targetCount: targets.length,
+            checkedCount: document.querySelectorAll("#open-tabs-list .tab-checkbox:checked").length,
+            selectionCount: text("open-tabs-selection-count"),
+            researchDisabled: document.getElementById("research-selected-tabs-button")?.disabled ?? true,
+            error: text("open-tabs-error"),
+          };
+        })()`,
+      );
+      assert(selectedTabs.targetCount === 2, "two fixture tabs selectable");
+      assert(selectedTabs.checkedCount === 2, "two fixture tabs selected");
+      assert(selectedTabs.selectionCount === "2 selected · up to 3", `selection count: ${selectedTabs.selectionCount}`);
+      assert(selectedTabs.researchDisabled === false, "research action enabled after selection");
+      assert(selectedTabs.error === "", `selection error: ${selectedTabs.error}`);
+
+      const researchSelected = await evaluate(
+        panel,
+        `(async () => {
+          document.getElementById("research-selected-tabs-button").click();
+          const deadline = Date.now() + 5000;
+          while (Date.now() < deadline) {
+            const current = document.querySelector('.nav-item[aria-current="page"]')?.dataset.page ?? "";
+            if (current === "research") break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          const text = (id) => document.getElementById(id)?.textContent?.trim() ?? "";
+          const items = Array.from(document.querySelectorAll("#research-tab-list .tab-item"));
+          return {
+            current: document.querySelector('.nav-item[aria-current="page"]')?.dataset.page ?? "",
+            status: text("research-status"),
+            count: items.length,
+            checked: items.filter((item) => item.querySelector(".tab-checkbox")?.checked).length,
+            selectionCount: text("research-selected-count"),
+            sourcesHidden: document.getElementById("research-sources-card")?.hidden ?? false,
+            startDisabled: document.getElementById("start-research-button")?.disabled ?? true,
+            error: text("research-error"),
+            errorHidden: document.getElementById("research-error")?.hidden ?? false,
+          };
+        })()`,
+      );
+      assert(researchSelected.current === "research", "selected tabs open Research");
+      assert(researchSelected.count === 2, `research source tab count: ${researchSelected.count}`);
+      assert(researchSelected.checked === 2, "selected research tabs remain checked");
+      assert(researchSelected.selectionCount === "2 selected · up to 3", "research selection count shown");
+      assert(researchSelected.status.includes("Selected 2 tabs from Open Tabs"), `research selection status: ${researchSelected.status}`);
+      assert(researchSelected.sourcesHidden === true, "research sources hidden before read");
+      assert(researchSelected.startDisabled === true, "start research disabled before read");
+      assert(researchSelected.errorHidden === true && researchSelected.error === "", `research selection error: ${researchSelected.error}`);
+      assert(
+        !bridge.requests.some((request) => request.path === "/api/wt/v1/research" && request.authorized),
+        "selecting tabs sends no research request",
+      );
+
+      const researchRead = await evaluate(
+        panel,
+        `(async () => {
+          document.getElementById("read-selected-tabs-button").click();
+          const deadline = Date.now() + 12000;
+          while (Date.now() < deadline) {
+            const status = document.getElementById("research-status")?.textContent?.trim() ?? "";
+            const error = document.getElementById("research-error")?.textContent?.trim() ?? "";
+            if (status.includes("Read 2 selected tabs and filtered") || error) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          const text = (id) => document.getElementById(id)?.textContent?.trim() ?? "";
+          return {
+            error: text("research-error"),
+            errorHidden: document.getElementById("research-error")?.hidden ?? false,
+            status: text("research-status"),
+            sourcesHidden: document.getElementById("research-sources-card")?.hidden ?? false,
+            summary: text("research-sources-summary"),
+            items: Array.from(document.querySelectorAll("#research-sources-list .research-source-item")).map((item) => ({
+              title: item.querySelector(".research-source-title")?.textContent?.trim() ?? "",
+              url: item.querySelector(".research-source-url")?.textContent?.trim() ?? "",
+              meta: item.querySelector(".research-source-meta")?.textContent?.trim() ?? "",
+              preview: item.querySelector(".research-source-preview")?.textContent?.trim() ?? "",
+            })),
+            startDisabled: document.getElementById("start-research-button")?.disabled ?? true,
+          };
+        })()`,
+      );
+      assert(researchRead.errorHidden === true && researchRead.error === "", `research read failed: ${researchRead.error}`);
+      assert(researchRead.status.includes("Read 2 selected tabs and filtered the text"), `research read status: ${researchRead.status}`);
+      assert(researchRead.sourcesHidden === false, "research source preview visible");
+      assert(researchRead.items.length === 2, `research preview count: ${researchRead.items.length}`);
+      assert(
+        researchRead.items.some((item) => item.title === "WTJSE Test Article") &&
+          researchRead.items.some((item) => item.title === "WTJSE Second Article"),
+        `research preview titles: ${JSON.stringify(researchRead.items.map((item) => item.title))}`,
+      );
+      assert(
+        researchRead.items.some((item) => item.preview.includes("Visible paragraph for WTJSE page context.")) &&
+          researchRead.items.some((item) => item.preview.includes("Second visible paragraph for cross-tab research.")),
+        "research previews include visible text from both tabs",
+      );
+      assert(!JSON.stringify(researchRead.items).includes("SECRET_"), "research previews exclude secrets");
+      assert(!JSON.stringify(researchRead.items).includes("SECRET_QUERY_TOKEN"), "research previews exclude URL tokens");
+      assert(researchRead.items.every((item) => item.meta.includes("Filtered")), "research previews are filtered");
+      assert(researchRead.summary.includes("2 tabs read"), `research source summary: ${researchRead.summary}`);
+      assert(researchRead.startDisabled === false, "start research enabled after reading sources");
+      assert(
+        !bridge.requests.some((request) => request.path === "/api/wt/v1/research" && request.authorized),
+        "reading selected tabs sends no research request",
+      );
+
+      const researchResult = await evaluate(
+        panel,
+        `(async () => {
+          const topic = document.getElementById("research-topic");
+          topic.value = "Compare the two visible articles";
+          document.getElementById("start-research-button").click();
+          const deadline = Date.now() + 12000;
+          while (Date.now() < deadline) {
+            const error = document.getElementById("research-error")?.textContent?.trim() ?? "";
+            const card = document.getElementById("research-result-card");
+            if ((card && !card.hidden) || error) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          const text = (id) => document.getElementById(id)?.textContent?.trim() ?? "";
+          const local = await chrome.storage.local.get(null);
+          const session = await chrome.storage.session.get(null);
+          return {
+            error: text("research-error"),
+            errorHidden: document.getElementById("research-error")?.hidden ?? false,
+            status: text("research-status"),
+            resultHidden: document.getElementById("research-result-card")?.hidden ?? true,
+            result: text("research-result-text"),
+            note: text("research-result-note"),
+            sourcesHidden: document.getElementById("research-sources-card")?.hidden ?? false,
+            topicValue: topic.value,
+            startDisabled: document.getElementById("start-research-button")?.disabled ?? true,
+            localKeys: Object.keys(local).sort(),
+            localJson: JSON.stringify(local),
+            sessionKeys: Object.keys(session).sort(),
+          };
+        })()`,
+      );
+      assert(researchResult.errorHidden === true && researchResult.error === "", `research failed: ${researchResult.error}`);
+      assert(researchResult.resultHidden === false, "research result card visible");
+      assert(researchResult.result === "Mock JARVIS research reply from 2 sources.", `research reply: ${researchResult.result}`);
+      assert(researchResult.note.includes("Local history is off"), `research result note: ${researchResult.note}`);
+      assert(researchResult.status.includes("Research reply received. Local history is off, so it was not saved."), `research status: ${researchResult.status}`);
+      assert(researchResult.sourcesHidden === true, "captured sources cleared after research");
+      assert(researchResult.topicValue === "", "research topic cleared after success");
+      assert(researchResult.startDisabled === true, "start research disabled after send");
+      assert(!researchResult.localKeys.includes("wtjse.conversations.v1"), "research not saved while history is off");
+      assert(!researchResult.localJson.includes("Visible paragraph for WTJSE page context."), "first page text not in local storage");
+      assert(!researchResult.localJson.includes("Second visible paragraph for cross-tab research."), "second page text not in local storage");
+      assert(!researchResult.localJson.includes("SECRET_"), "secrets not in local storage after research");
+      assert(!researchResult.localJson.includes(VERIFY_TOKEN), "token not in local storage after research");
+      assert(
+        !researchResult.sessionKeys.includes("wtjse.pendingPageContext.v1"),
+        "research never stores pending page context",
+      );
+      const researchRequests = bridge.requests.filter(
+        (request) => request.path === "/api/wt/v1/research" && request.authorized,
+      );
+      assert(researchRequests.length === 1, "one live research request reached the mock bridge");
+      const firstResearch = researchRequests[0];
+      assert(firstResearch.status === 200, "research request authorized");
+      assert(firstResearch.sourceCount === 2, "research request carried two sources");
+      assert(firstResearch.topicLength === "Compare the two visible articles".length, "research topic sent");
+      assert(firstResearch.sources?.length === 2, "research source summaries recorded");
+      assert(
+        firstResearch.sources?.some((source) => source.url === `http://127.0.0.1:${fixturePort}/article?article=1`),
+        "research source 1 URL sanitized",
+      );
+      assert(
+        firstResearch.sources?.some((source) => source.url === `http://127.0.0.1:${fixturePort}/article?article=2`),
+        "research source 2 URL sanitized",
+      );
+      assert(firstResearch.sources?.every((source) => source.pageTextLength > 0), "research received filtered page text");
+      assert(firstResearch.sources?.every((source) => source.hasSelection === false), "research received no selection text");
+      assert(!JSON.stringify(firstResearch).includes("Visible paragraph"), "mock bridge stores no raw page text");
+      assert(!JSON.stringify(firstResearch).includes("SECRET_"), "mock bridge stores no secrets");
+
       const historyOn = await evaluate(
         panel,
         `(async () => {
@@ -990,7 +1265,7 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(fixturePage.exceptions.length === 0, "no fixture page runtime exceptions");
     },
   );
-  console.log("Pregranted live integration with mock JARVIS bridge, page capture, history and token handling: PASS");
+  console.log("Pregranted live integration with mock JARVIS bridge, page capture, open tabs, cross-tab research, history and token handling: PASS");
 }
 
 async function main() {
@@ -1007,6 +1282,12 @@ async function main() {
       body: JSON.stringify({ protocolVersion: 1 }),
     });
     assert(unauthChat.status === 401, "mock bridge rejects unauthenticated chat requests");
+    const unauthResearch = await fetch(`${bridge.url}/api/wt/v1/research`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ protocolVersion: 1 }),
+    });
+    assert(unauthResearch.status === 401, "mock bridge rejects unauthenticated research requests");
     const authorizedHealth = await fetch(`${bridge.url}/api/wt/v1/health`, {
       headers: { Authorization: `Bearer ${VERIFY_TOKEN}` },
     });

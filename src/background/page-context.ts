@@ -26,8 +26,8 @@ export interface ActiveTabMetadata {
 export interface PageContextChromeApi {
   tabs: {
     query(queryInfo: {
-      active: boolean;
-      currentWindow: boolean;
+      active?: boolean;
+      currentWindow?: boolean;
     }): Promise<ActiveTabMetadata[]>;
     sendMessage(tabId: number, message: unknown): Promise<unknown>;
   };
@@ -46,6 +46,12 @@ export type PageExtractionResult =
   | { ok: true; record: BrowserContextRecord }
   | { ok: false; code: ExtensionErrorCode; error: string };
 
+export type TabPagesExtractionResult =
+  | { ok: true; records: BrowserContextRecord[] }
+  | { ok: false; code: ExtensionErrorCode; error: string };
+
+const MAX_SELECTED_TABS = 3;
+
 function newId(prefix: string): string {
   if (typeof globalThis.crypto?.randomUUID === "function") {
     return `${prefix}-${globalThis.crypto.randomUUID()}`;
@@ -53,48 +59,34 @@ function newId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/**
- * Reads the active HTTP/HTTPS tab only after explicit user action. Requires
- * optional website access, injects the bounded content script on demand and
- * always applies the privacy filter with page text and selection enabled for
- * this single capture. Never stores the record.
- */
-export async function extractActivePageSnapshot(
-  api: PageContextChromeApi,
-): Promise<PageExtractionResult> {
-  let granted = false;
+async function siteAccessGranted(api: PageContextChromeApi): Promise<boolean> {
   try {
-    granted = await api.permissions.contains({
+    return await api.permissions.contains({
       origins: [...SITE_ACCESS_ORIGINS],
     });
   } catch {
-    granted = false;
+    return false;
   }
-  if (!granted) {
-    return {
-      ok: false,
-      code: "SITE_ACCESS_NOT_GRANTED",
-      error: "Grant website access in Settings before reading a page.",
-    };
-  }
+}
 
-  let tab: ActiveTabMetadata | undefined;
-  try {
-    const tabs = await api.tabs.query({ active: true, currentWindow: true });
-    tab = tabs[0];
-  } catch {
-    return {
-      ok: false,
-      code: "EXTRACTION_FAILED",
-      error: "WTJSE could not inspect the active tab.",
-    };
-  }
+function siteAccessError(): {
+  ok: false;
+  code: ExtensionErrorCode;
+  error: string;
+} {
+  return {
+    ok: false,
+    code: "SITE_ACCESS_NOT_GRANTED",
+    error: "Grant website access in Settings before reading a page.",
+  };
+}
+
+function supportedTabUrl(
+  tab: ActiveTabMetadata | undefined,
+  missingError: string,
+): { ok: true; tab: ActiveTabMetadata; url: string } | { ok: false; code: ExtensionErrorCode; error: string } {
   if (!tab || typeof tab.id !== "number") {
-    return {
-      ok: false,
-      code: "PAGE_UNSUPPORTED",
-      error: "No active tab was found.",
-    };
+    return { ok: false, code: "PAGE_UNSUPPORTED", error: missingError };
   }
   if (tab.incognito) {
     return {
@@ -112,7 +104,21 @@ export async function extractActivePageSnapshot(
       error: "WTJSE can only read HTTP and HTTPS pages.",
     };
   }
+  return { ok: true, tab, url };
+}
 
+async function extractSupportedTabSnapshot(
+  api: PageContextChromeApi,
+  tab: ActiveTabMetadata,
+  url: string,
+): Promise<PageExtractionResult> {
+  if (typeof tab.id !== "number") {
+    return {
+      ok: false,
+      code: "PAGE_UNSUPPORTED",
+      error: "No active tab was found.",
+    };
+  }
   try {
     await api.scripting.executeScript({
       target: { tabId: tab.id },
@@ -191,4 +197,101 @@ export async function extractActivePageSnapshot(
     { allowSelection: true, allowPageText: true },
   );
   return { ok: true, record };
+}
+
+/**
+ * Reads the active HTTP/HTTPS tab only after explicit user action. Requires
+ * optional website access, injects the bounded content script on demand and
+ * always applies the privacy filter with page text and selection enabled for
+ * this single capture. Never stores the record.
+ */
+export async function extractActivePageSnapshot(
+  api: PageContextChromeApi,
+): Promise<PageExtractionResult> {
+  if (!(await siteAccessGranted(api))) {
+    return siteAccessError();
+  }
+
+  let tab: ActiveTabMetadata | undefined;
+  try {
+    const tabs = await api.tabs.query({ active: true, currentWindow: true });
+    tab = tabs[0];
+  } catch {
+    return {
+      ok: false,
+      code: "EXTRACTION_FAILED",
+      error: "WTJSE could not inspect the active tab.",
+    };
+  }
+  const supported = supportedTabUrl(tab, "No active tab was found.");
+  if (!supported.ok) return supported;
+  return extractSupportedTabSnapshot(api, supported.tab, supported.url);
+}
+
+/**
+ * Reads up to three explicitly selected HTTP/HTTPS tabs after user action.
+ * Each tab is read in its own injected content script and filtered in the
+ * background. Partial results are discarded if any selected tab fails.
+ * Nothing is stored or sent by this function.
+ */
+export async function extractTabPageSnapshots(
+  api: PageContextChromeApi,
+  tabIds: number[],
+): Promise<TabPagesExtractionResult> {
+  if (
+    !Array.isArray(tabIds) ||
+    tabIds.length < 1 ||
+    tabIds.length > MAX_SELECTED_TABS ||
+    !tabIds.every(
+      (id) =>
+        typeof id === "number" &&
+        Number.isInteger(id) &&
+        id >= 0 &&
+        id <= 2147483647,
+    ) ||
+    new Set(tabIds).size !== tabIds.length
+  ) {
+    return {
+      ok: false,
+      code: "INVALID_REQUEST",
+      error: `Select between 1 and ${MAX_SELECTED_TABS} unique tabs.`,
+    };
+  }
+  if (!(await siteAccessGranted(api))) {
+    return siteAccessError();
+  }
+
+  let tabs: ActiveTabMetadata[];
+  try {
+    tabs = await api.tabs.query({});
+  } catch {
+    return {
+      ok: false,
+      code: "EXTRACTION_FAILED",
+      error: "WTJSE could not inspect the open tabs.",
+    };
+  }
+
+  const byId = new Map<number, ActiveTabMetadata>();
+  for (const tab of tabs) {
+    if (typeof tab.id === "number") byId.set(tab.id, tab);
+  }
+
+  const records: BrowserContextRecord[] = [];
+  for (const tabId of tabIds) {
+    const tab = byId.get(tabId);
+    const supported = supportedTabUrl(
+      tab,
+      "One of the selected tabs is no longer open.",
+    );
+    if (!supported.ok) return supported;
+    const extracted = await extractSupportedTabSnapshot(
+      api,
+      supported.tab,
+      supported.url,
+    );
+    if (!extracted.ok) return extracted;
+    records.push(extracted.record);
+  }
+  return { ok: true, records };
 }

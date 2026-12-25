@@ -5,7 +5,11 @@ import {
   type ExtensionRequest,
   type ExtensionResponse,
 } from "../communication/messages";
-import { validateChatMessage } from "../communication/jarvis-contract";
+import {
+  validateChatMessage,
+  validateJarvisResearchSources,
+  validateResearchTopic,
+} from "../communication/jarvis-contract";
 import { normalizeSettings, STORAGE_KEYS } from "../shared/settings";
 import type { ExtensionSettings } from "../shared/types";
 import {
@@ -24,8 +28,10 @@ import {
   type LifecycleController,
   type LoggerLike,
 } from "./lifecycle";
+import { listOpenTabs } from "./open-tabs";
 import {
   extractActivePageSnapshot,
+  extractTabPageSnapshots,
   type PageContextChromeApi,
 } from "./page-context";
 
@@ -171,6 +177,82 @@ export function createBackgroundController(
           createdAt: result.response.createdAt,
           historySaved,
         });
+      }
+      case "SEND_JARVIS_RESEARCH": {
+        const cleanedTopic = validateResearchTopic(message.payload.topic);
+        if (!cleanedTopic.ok) {
+          return createExtensionErrorResponse(
+            message.requestId,
+            "JARVIS_INVALID_REQUEST",
+            cleanedTopic.error,
+          );
+        }
+        if (!validateJarvisResearchSources(message.payload.sources)) {
+          return createExtensionErrorResponse(
+            message.requestId,
+            "JARVIS_INVALID_REQUEST",
+            "Research sources are invalid.",
+          );
+        }
+        const result = await jarvis.sendResearch({
+          conversationId: message.payload.conversationId,
+          topic: cleanedTopic.topic,
+          sources: message.payload.sources,
+          extensionVersion: api.runtime.getManifest().version,
+        });
+        if (!result.ok) {
+          return createExtensionErrorResponse(
+            message.requestId,
+            result.code,
+            result.error,
+          );
+        }
+        let historySaved = false;
+        try {
+          const settings = await readSettings();
+          if (settings.privacy.storeConversationHistory) {
+            historySaved = await conversations.saveExchange({
+              conversationId: message.payload.conversationId,
+              userText: `Research: ${cleanedTopic.topic}`,
+              assistantText: result.response.reply,
+            });
+          }
+        } catch (error) {
+          logger.warn(
+            `[WTJSE] JARVIS research was not saved to local history: ${safeLogError(error)}`,
+          );
+        }
+        return okResponse(message.requestId, "JARVIS_RESEARCH", {
+          conversationId: result.response.conversationId,
+          reply: result.response.reply,
+          createdAt: result.response.createdAt,
+          historySaved,
+        });
+      }
+      case "LIST_OPEN_TABS": {
+        const result = await listOpenTabs(api);
+        if (!result.ok) {
+          return createExtensionErrorResponse(
+            message.requestId,
+            result.code,
+            result.error,
+          );
+        }
+        return okResponse(message.requestId, "OPEN_TABS", result.tabs);
+      }
+      case "EXTRACT_TAB_PAGES": {
+        const result = await extractTabPageSnapshots(
+          api,
+          message.payload.tabIds,
+        );
+        if (!result.ok) {
+          return createExtensionErrorResponse(
+            message.requestId,
+            result.code,
+            result.error,
+          );
+        }
+        return okResponse(message.requestId, "TAB_PAGES", result.records);
       }
       case "EXTRACT_ACTIVE_PAGE": {
         const result = await extractActivePageSnapshot(api);

@@ -19,6 +19,7 @@ import type {
   ExtensionSettings,
   JarvisStatusPayload,
   LifecycleState,
+  OpenTabSummary,
 } from "../../src/shared/types";
 
 export const RUNTIME_ID = "wtjse-test-runtime";
@@ -106,7 +107,10 @@ export interface BackgroundPermissionsState {
 export interface BackgroundTabsState {
   queryResult: ActiveTabMetadata[];
   sendResponse: unknown;
+  sendByTab: Record<number, unknown> | null;
   sendError: Error | null;
+  sendCalls: Array<{ tabId: number; message: unknown }>;
+  queryCalls: Array<Record<string, unknown>>;
   injectedFiles: string[][];
   injectError: Error | null;
 }
@@ -151,7 +155,10 @@ export function createBackgroundFake(id = RUNTIME_ID): FakeBackground {
   const tabsState: BackgroundTabsState = {
     queryResult: [],
     sendResponse: null,
+    sendByTab: null,
     sendError: null,
+    sendCalls: [],
+    queryCalls: [],
     injectedFiles: [],
     injectError: null,
   };
@@ -179,9 +186,19 @@ export function createBackgroundFake(id = RUNTIME_ID): FakeBackground {
       },
     },
     tabs: {
-      query: async () => tabsState.queryResult,
-      sendMessage: async () => {
+      query: async (queryInfo) => {
+        tabsState.queryCalls.push(queryInfo ?? {});
+        return tabsState.queryResult;
+      },
+      sendMessage: async (tabId, message) => {
+        tabsState.sendCalls.push({ tabId, message });
         if (tabsState.sendError) throw tabsState.sendError;
+        if (
+          tabsState.sendByTab &&
+          Object.prototype.hasOwnProperty.call(tabsState.sendByTab, tabId)
+        ) {
+          return tabsState.sendByTab[tabId];
+        }
         return tabsState.sendResponse;
       },
     },
@@ -410,6 +427,12 @@ export interface FakeChatRequest {
   context: unknown;
 }
 
+export interface FakeResearchRequest {
+  conversationId: string;
+  topic: string;
+  sources: unknown[];
+}
+
 export interface FakeSidePanelApi {
   api: SidePanelChromeApi;
   session: MemorySessionArea;
@@ -418,11 +441,15 @@ export interface FakeSidePanelApi {
   settingsState: { current: ExtensionSettings };
   conversations: ConversationRecord[];
   chatRequests: FakeChatRequest[];
+  researchRequests: FakeResearchRequest[];
   extractionCalls: number;
+  openTabsCalls: number;
+  extractTabPagesCalls: number[][];
   setLifecycle(lifecycle: LifecycleState): void;
   setSendError(error: Error | null): void;
   setJarvisStatus(status: JarvisStatusPayload): void;
   setChatError(code: string, message: string): void;
+  setResearchError(code: string, message: string): void;
 }
 
 function summaryOf(record: ConversationRecord): ConversationSummary {
@@ -446,12 +473,19 @@ export function createSidePanelFake(
     pageError?: { code: string; message: string };
     chatReply?: string;
     chatError?: { code: string; message: string };
+    openTabs?: OpenTabSummary[];
+    openTabsError?: { code: string; message: string };
+    tabRecords?: BrowserContextRecord[];
+    tabPagesError?: { code: string; message: string };
+    researchReply?: string;
+    researchError?: { code: string; message: string };
   } = {},
 ): FakeSidePanelApi {
   let lifecycle = options.lifecycle ?? sampleLifecycle();
   let sendError: Error | null = null;
   let jarvisStatus = options.jarvisStatus ?? sampleJarvisStatus();
   let chatError = options.chatError ?? null;
+  let researchError = options.researchError ?? null;
   const session = new MemorySessionArea();
   if (typeof options.pendingPage === "string") {
     session.data.set("wtjse.pendingSidePanelPage.v1", options.pendingPage);
@@ -483,6 +517,9 @@ export function createSidePanelFake(
   const messages: ExtensionRequest[] = [];
   const conversations: ConversationRecord[] = options.conversations ?? [];
   const chatRequests: FakeChatRequest[] = [];
+  const researchRequests: FakeResearchRequest[] = [];
+  const extractTabPagesCalls: number[][] = [];
+  let openTabsCalls = 0;
   let extractionCalls = 0;
   const pageRecord = options.pageRecord ?? sampleContext();
 
@@ -574,6 +611,61 @@ export function createSidePanelFake(
               historySaved,
             });
           }
+          case "SEND_JARVIS_RESEARCH": {
+            const payload = request.payload;
+            researchRequests.push({
+              conversationId: payload.conversationId,
+              topic: payload.topic,
+              sources: payload.sources,
+            });
+            if (researchError) return fail(researchError.code, researchError.message);
+            const reply =
+              options.researchReply ??
+              `Mock JARVIS research reply from ${payload.sources.length} source${payload.sources.length === 1 ? "" : "s"}.`;
+            let historySaved = false;
+            if (settingsState.current.privacy.storeConversationHistory) {
+              historySaved = true;
+              const now = new Date().toISOString();
+              const userText = `Research: ${payload.topic}`;
+              const newMessages = [
+                {
+                  id: `msg-user-${conversations.length}-${Date.now()}`,
+                  role: "user" as const,
+                  text: userText,
+                  createdAt: now,
+                },
+                {
+                  id: `msg-assistant-${conversations.length}-${Date.now()}`,
+                  role: "assistant" as const,
+                  text: reply,
+                  createdAt: now,
+                },
+              ];
+              const record: ConversationRecord = {
+                id: payload.conversationId,
+                title: userText.slice(0, 60),
+                createdAt: now,
+                updatedAt: now,
+                messages: newMessages,
+                messageCount: newMessages.length,
+              };
+              conversations.unshift(record);
+            }
+            return ok("JARVIS_RESEARCH", {
+              conversationId: payload.conversationId,
+              reply,
+              createdAt: new Date().toISOString(),
+              historySaved,
+            });
+          }
+          case "LIST_OPEN_TABS":
+            openTabsCalls += 1;
+            if (options.openTabsError) return fail(options.openTabsError.code, options.openTabsError.message);
+            return ok("OPEN_TABS", options.openTabs ?? []);
+          case "EXTRACT_TAB_PAGES":
+            extractTabPagesCalls.push([...request.payload.tabIds]);
+            if (options.tabPagesError) return fail(options.tabPagesError.code, options.tabPagesError.message);
+            return ok("TAB_PAGES", options.tabRecords ?? []);
           case "EXTRACT_ACTIVE_PAGE":
             extractionCalls += 1;
             if (options.pageError) return fail(options.pageError.code, options.pageError.message);
@@ -674,8 +766,13 @@ export function createSidePanelFake(
     settingsState,
     conversations,
     chatRequests,
+    researchRequests,
+    extractTabPagesCalls,
     get extractionCalls() {
       return extractionCalls;
+    },
+    get openTabsCalls() {
+      return openTabsCalls;
     },
     setLifecycle(next) {
       lifecycle = next;
@@ -689,6 +786,23 @@ export function createSidePanelFake(
     setChatError(code, message) {
       chatError = { code, message };
     },
+    setResearchError(code, message) {
+      researchError = { code, message };
+    },
+  };
+}
+
+export function sampleOpenTab(
+  overrides: Partial<OpenTabSummary> = {},
+): OpenTabSummary {
+  return {
+    tabId: 7,
+    windowId: 2,
+    title: "Example page",
+    url: "https://example.com/docs",
+    active: true,
+    pinned: false,
+    ...overrides,
   };
 }
 

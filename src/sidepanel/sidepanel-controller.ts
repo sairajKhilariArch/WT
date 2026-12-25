@@ -44,6 +44,11 @@ import {
   createJarvisChatController,
   type JarvisChatController,
 } from "./jarvis-chat-controller";
+import { createOpenTabsController } from "./open-tabs-controller";
+import {
+  createResearchController,
+  type ResearchController,
+} from "./research-controller";
 import type {
   SessionStorageChange,
   SidePanelChromeApi,
@@ -154,6 +159,7 @@ export function createSidePanelController(
 
   let chatController: JarvisChatController;
   let historyController: HistoryController;
+  let researchController: ResearchController;
 
   function renderStatuses(): void {
     const snapshot = buildStatusSnapshot(latestLifecycle, latestLifecycleError, {
@@ -168,6 +174,7 @@ export function createSidePanelController(
       renderStatusRow(doc, "ask-jarvis", snapshot.jarvis);
       setText(doc, "ask-jarvis-status-detail", snapshot.jarvis.detail);
     }
+    renderStatusRow(doc, "research-jarvis", snapshot.jarvis);
     setText(doc, "footer-jarvis-state", `JARVIS: ${snapshot.jarvis.label}`);
     setText(doc, "footer-monitoring-state", `Monitoring: ${snapshot.monitoring.label}`);
     setText(doc, "footer-extension-state", `Extension: ${snapshot.extension.label}`);
@@ -227,6 +234,7 @@ export function createSidePanelController(
       historyEnabled = settings.privacy.storeConversationHistory;
       chatController.setHistoryEnabled(historyEnabled);
       historyController.setHistoryEnabled(historyEnabled);
+      researchController.setHistoryEnabled(historyEnabled);
       const checkbox = byId<HTMLInputElement>(doc, "history-enabled-checkbox");
       if (checkbox) checkbox.checked = historyEnabled;
       const baseInput = byId<HTMLInputElement>(doc, "jarvis-base-url");
@@ -349,6 +357,24 @@ export function createSidePanelController(
   historyController = createHistoryController(doc, api, {
     onOpenConversation(record) {
       chatController.openConversation(record);
+    },
+  });
+
+  researchController = createResearchController(doc, api, {
+    onConversationSaved() {
+      if (historyEnabled) {
+        void historyController.refresh();
+      }
+    },
+    onPermissionsChanged() {
+      void refreshPermissions();
+    },
+  });
+
+  createOpenTabsController(doc, api, {
+    onUseInResearch(tabs, selectedTabIds) {
+      researchController.setSelection(tabs, selectedTabIds);
+      navigate("research");
     },
   });
 
@@ -503,6 +529,7 @@ export function createSidePanelController(
         historyCheckbox.checked = historyEnabled;
         chatController.setHistoryEnabled(historyEnabled);
         historyController.setHistoryEnabled(historyEnabled);
+        researchController.setHistoryEnabled(historyEnabled);
         setBanner(
           doc,
           "history-settings-message",

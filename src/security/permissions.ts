@@ -46,7 +46,7 @@ export const PERMISSION_EXPLANATIONS: readonly PermissionExplanation[] = [
   {
     id: "tabs",
     kind: "required",
-    why: "Reads tab metadata (title, URL and identifiers) for the Current Page and Open Tabs views in later phases. It does not read page contents by itself.",
+    why: "Reads tab metadata (title, URL and identifiers) for explicit Open Tabs, Current Page and Research actions. It does not read page contents by itself.",
     browserPrompt:
       "Chrome/Edge may show \"Read your browsing history\" for the tabs permission when installing.",
   },
@@ -66,21 +66,21 @@ export const PERMISSION_EXPLANATIONS: readonly PermissionExplanation[] = [
   {
     id: "scripting",
     kind: "required",
-    why: "Needed in later phases to inject a bounded content script after the user grants site access or uses the activeTab gesture. It grants no site access by itself.",
+    why: "Injects a bounded content script after the user grants site access or uses the activeTab gesture for explicit page or selected-tab reads. It grants no site access by itself.",
     browserPrompt:
       "Site access warnings come from the matched host permissions, not from scripting alone.",
   },
   {
     id: "activeTab",
     kind: "required",
-    why: "Allows temporary access to the current tab only after a user action in a later phase.",
+    why: "Allows temporary access to the current tab only after an explicit user action.",
     browserPrompt:
       "Chrome/Edge may include the browser's active-tab access notice; no persistent site access is granted.",
   },
   {
     id: "optional_host_permissions",
     kind: "optional_host",
-    why: "Optional access to all HTTP and HTTPS websites for explicit, on-demand page reading. It is not requested at install and is used only when the user clicks Read current page.",
+    why: "Optional access to all HTTP and HTTPS websites for explicit, on-demand page reading. It is not requested at install and is used only when the user clicks Read current page or Read selected tabs.",
     browserPrompt:
       "While granting, Chrome/Edge shows \"Read and change all your data on all websites\" or similar wording. Revoking removes that access.",
   },

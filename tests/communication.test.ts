@@ -8,7 +8,7 @@ import {
   validateExtensionMessage,
   validateExtensionResponse,
 } from "../src/communication/messages";
-import { sampleLifecycle } from "./helpers/fakes";
+import { sampleContext, sampleLifecycle } from "./helpers/fakes";
 
 const RUNTIME_ID = "wtjse-test-runtime";
 
@@ -334,6 +334,134 @@ test("Phase 2 success and error responses are validated strictly", () => {
     { ...base, ok: true, type: "SETTINGS", data: { ...settings, token: "leak" } },
     { ...base, ok: true, type: "SETTINGS", data: { ...settings, privacy: { ...settings.privacy, storeConversationHistory: "yes" } } },
     { ...base, ok: false, code: "UNKNOWN_CODE", error: "x" },
+  ];
+  for (const candidate of invalid) {
+    assert.equal(validateExtensionResponse(candidate), false, `should reject ${JSON.stringify(candidate)}`);
+  }
+});
+
+test("Phase 3 requests are created and validated with strict cross-tab and research shapes", () => {
+  const source = {
+    pageTitle: "Example",
+    url: "https://example.com/",
+    selectionText: null,
+    pageText: "Visible text",
+  };
+  const validRequests = [
+    createExtensionRequest("LIST_OPEN_TABS", "req-p3-0001"),
+    createExtensionRequest("EXTRACT_TAB_PAGES", { tabIds: [7, 8, 9] }, "req-p3-0002"),
+    createExtensionRequest(
+      "SEND_JARVIS_RESEARCH",
+      { conversationId: "res-test-0001", topic: "Compare the pages", sources: [source] },
+      "req-p3-0003",
+    ),
+  ];
+  for (const request of validRequests) {
+    assert.equal(validateExtensionMessage(request).ok, true, JSON.stringify(request));
+  }
+
+  const extractBase = createExtensionRequest(
+    "EXTRACT_TAB_PAGES",
+    { tabIds: [7] },
+    "req-p3-0004",
+  ) as unknown as Record<string, any>;
+  const researchBase = createExtensionRequest(
+    "SEND_JARVIS_RESEARCH",
+    { conversationId: "res-test-0001", topic: "Compare", sources: [source] },
+    "req-p3-0005",
+  ) as unknown as Record<string, any>;
+  const badCases: unknown[] = [
+    { ...extractBase, payload: undefined },
+    { ...extractBase, payload: { tabIds: [] } },
+    { ...extractBase, payload: { tabIds: [7, 7] } },
+    { ...extractBase, payload: { tabIds: [7, 8, 9, 10] } },
+    { ...extractBase, payload: { tabIds: ["7"] } },
+    { ...extractBase, payload: { tabIds: [7.5] } },
+    { ...extractBase, payload: { tabIds: [-1] } },
+    { ...extractBase, payload: { tabIds: [7], extra: true } },
+    { ...researchBase, payload: { conversationId: "res-test-0001", topic: "   ", sources: [source] } },
+    { ...researchBase, payload: { conversationId: "res-test-0001", topic: "x".repeat(2001), sources: [source] } },
+    { ...researchBase, payload: { conversationId: "res-test-0001", topic: "Compare", sources: [] } },
+    { ...researchBase, payload: { conversationId: "res-test-0001", topic: "Compare", sources: [source, source, source, source] } },
+    { ...researchBase, payload: { conversationId: "res-test-0001", topic: "Compare", sources: [{ ...source, url: "file:///etc/passwd" }] } },
+    { ...researchBase, payload: { conversationId: "bad", topic: "Compare", sources: [source] } },
+    { ...researchBase, payload: { conversationId: "res-test-0001", topic: "Compare", sources: [source], extra: true } },
+    { ...createExtensionRequest("LIST_OPEN_TABS", "req-p3-0006"), payload: {} },
+  ];
+  for (const candidate of badCases) {
+    const result = validateExtensionMessage(candidate);
+    assert.equal(result.ok, false, `should reject ${JSON.stringify(candidate)}`);
+  }
+});
+
+test("Phase 3 success and error responses are validated strictly", () => {
+  const base = {
+    source: EXTENSION_MESSAGE_SOURCE,
+    protocolVersion: 1,
+    requestId: "req-p3-resp01",
+  };
+  const tab = {
+    tabId: 7,
+    windowId: 2,
+    title: "Example page",
+    url: "https://example.com/docs",
+    active: true,
+    pinned: false,
+  };
+  const recordA = sampleContext();
+  const recordB = sampleContext({
+    recordId: "ctx-test-0002",
+    pageTitle: "Second page",
+    url: "https://example.com/second",
+    tab: {
+      ...sampleContext().tab,
+      tabId: 8,
+      title: "Second page",
+      url: "https://example.com/second",
+      active: false,
+    },
+  });
+  const valid = [
+    { ...base, ok: true, type: "OPEN_TABS", data: [tab] },
+    { ...base, ok: true, type: "TAB_PAGES", data: [recordA, recordB] },
+    {
+      ...base,
+      ok: true,
+      type: "JARVIS_RESEARCH",
+      data: {
+        conversationId: "res-test-0001",
+        reply: "Research reply.",
+        createdAt: "2026-12-24T12:00:00.000Z",
+        historySaved: false,
+      },
+    },
+    { ...base, ok: false, code: "TAB_LIST_FAILED", error: "No tabs." },
+  ];
+  for (const candidate of valid) {
+    assert.equal(validateExtensionResponse(candidate), true, JSON.stringify(candidate));
+  }
+  const invalid = [
+    { ...base, ok: true, type: "OPEN_TABS", data: { tabs: [tab] } },
+    { ...base, ok: true, type: "OPEN_TABS", data: [{ ...tab, url: "https://example.com/docs?token=SECRET" }] },
+    { ...base, ok: true, type: "OPEN_TABS", data: [{ ...tab, extra: true }] },
+    { ...base, ok: true, type: "OPEN_TABS", data: [{ ...tab, title: "" }] },
+    { ...base, ok: true, type: "TAB_PAGES", data: [] },
+    { ...base, ok: true, type: "TAB_PAGES", data: [recordA, recordA] },
+    { ...base, ok: true, type: "TAB_PAGES", data: [{ ...recordA, tab: { ...recordA.tab, incognito: true } }] },
+    { ...base, ok: true, type: "TAB_PAGES", data: [{ ...recordA, url: "https://example.com/docs?token=SECRET" }] },
+    {
+      ...base,
+      ok: true,
+      type: "JARVIS_RESEARCH",
+      data: {
+        conversationId: "res-test-0001",
+        reply: "Research reply.",
+        createdAt: "2026-12-24T12:00:00.000Z",
+        historySaved: false,
+        token: "leak",
+      },
+    },
+    { ...base, ok: true, type: "JARVIS_RESEARCH", data: { conversationId: "bad", reply: "x", createdAt: "2026-12-24T12:00:00.000Z", historySaved: false } },
   ];
   for (const candidate of invalid) {
     assert.equal(validateExtensionResponse(candidate), false, `should reject ${JSON.stringify(candidate)}`);

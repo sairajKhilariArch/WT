@@ -1,4 +1,5 @@
 import { isBrowserContextRecord } from "../context/context-record";
+import { sanitizeUrl } from "../security/privacy-filter";
 import type {
   BrowserContextRecord,
   ConnectionStatus,
@@ -8,15 +9,19 @@ import type {
   ExtensionSettings,
   JarvisStatusPayload,
   LifecycleState,
+  OpenTabSummary,
 } from "../shared/types";
 import {
   isValidConversationId,
   JARVIS_REPLY_MAX_CHARS,
+  JARVIS_RESEARCH_MAX_SOURCES,
   JARVIS_TOKEN_MAX_CHARS,
   normalizeJarvisBaseUrl,
   validateChatMessage,
   validateJarvisPageContext,
+  validateJarvisResearchSources,
   validateJarvisToken,
+  validateResearchTopic,
   type JarvisPageContext,
 } from "./jarvis-contract";
 
@@ -39,6 +44,12 @@ export interface SendJarvisMessagePayload {
   context: JarvisPageContext | null;
 }
 
+export interface SendJarvisResearchPayload {
+  conversationId: string;
+  topic: string;
+  sources: JarvisPageContext[];
+}
+
 export interface ConversationPayload {
   conversationId: string;
 }
@@ -54,6 +65,7 @@ export type NoPayloadRequestType =
   | "CHECK_JARVIS_CONNECTION"
   | "CLEAR_JARVIS_TOKEN"
   | "EXTRACT_ACTIVE_PAGE"
+  | "LIST_OPEN_TABS"
   | "LIST_CONVERSATIONS"
   | "CLEAR_CONVERSATIONS"
   | "GET_SETTINGS";
@@ -61,6 +73,8 @@ export type NoPayloadRequestType =
 export type PayloadRequestType =
   | "SAVE_JARVIS_CONNECTION"
   | "SEND_JARVIS_MESSAGE"
+  | "SEND_JARVIS_RESEARCH"
+  | "EXTRACT_TAB_PAGES"
   | "GET_CONVERSATION"
   | "DELETE_CONVERSATION"
   | "UPDATE_SETTINGS";
@@ -70,6 +84,8 @@ export type ExtensionRequestType = NoPayloadRequestType | PayloadRequestType;
 export interface PayloadRequestMap {
   SAVE_JARVIS_CONNECTION: JarvisConnectionPayload;
   SEND_JARVIS_MESSAGE: SendJarvisMessagePayload;
+  SEND_JARVIS_RESEARCH: SendJarvisResearchPayload;
+  EXTRACT_TAB_PAGES: { tabIds: number[] };
   GET_CONVERSATION: ConversationPayload;
   DELETE_CONVERSATION: ConversationPayload;
   UPDATE_SETTINGS: UpdateSettingsPayload;
@@ -109,6 +125,7 @@ export const EXTENSION_ERROR_CODES = [
   "SITE_ACCESS_NOT_GRANTED",
   "PAGE_UNSUPPORTED",
   "EXTRACTION_FAILED",
+  "TAB_LIST_FAILED",
   "STORAGE_ERROR",
   "NOT_FOUND",
 ] as const;
@@ -163,8 +180,32 @@ export type ExtensionResponse =
       protocolVersion: typeof PROTOCOL_VERSION;
       requestId: string;
       ok: true;
+      type: "JARVIS_RESEARCH";
+      data: JarvisChatPayload;
+    }
+  | {
+      source: typeof EXTENSION_MESSAGE_SOURCE;
+      protocolVersion: typeof PROTOCOL_VERSION;
+      requestId: string;
+      ok: true;
       type: "PAGE_CONTEXT";
       data: BrowserContextRecord;
+    }
+  | {
+      source: typeof EXTENSION_MESSAGE_SOURCE;
+      protocolVersion: typeof PROTOCOL_VERSION;
+      requestId: string;
+      ok: true;
+      type: "OPEN_TABS";
+      data: OpenTabSummary[];
+    }
+  | {
+      source: typeof EXTENSION_MESSAGE_SOURCE;
+      protocolVersion: typeof PROTOCOL_VERSION;
+      requestId: string;
+      ok: true;
+      type: "TAB_PAGES";
+      data: BrowserContextRecord[];
     }
   | {
       source: typeof EXTENSION_MESSAGE_SOURCE;
@@ -227,6 +268,8 @@ const BASE_REQUEST_KEYS = ["source", "protocolVersion", "type", "requestId", "se
 const PAYLOAD_REQUEST_TYPES = new Set<PayloadRequestType>([
   "SAVE_JARVIS_CONNECTION",
   "SEND_JARVIS_MESSAGE",
+  "SEND_JARVIS_RESEARCH",
+  "EXTRACT_TAB_PAGES",
   "GET_CONVERSATION",
   "DELETE_CONVERSATION",
   "UPDATE_SETTINGS",
@@ -238,6 +281,7 @@ const NO_PAYLOAD_REQUEST_TYPES = new Set<NoPayloadRequestType>([
   "CHECK_JARVIS_CONNECTION",
   "CLEAR_JARVIS_TOKEN",
   "EXTRACT_ACTIVE_PAGE",
+  "LIST_OPEN_TABS",
   "LIST_CONVERSATIONS",
   "CLEAR_CONVERSATIONS",
   "GET_SETTINGS",
@@ -306,6 +350,62 @@ function isConnectionStatus(value: unknown): value is ConnectionStatus {
     value.detail.length <= 300 &&
     (value.checkedAt === null ||
       (typeof value.checkedAt === "string" && !Number.isNaN(Date.parse(value.checkedAt))))
+  );
+}
+
+function isTabId(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 2147483647
+  );
+}
+
+function isWindowId(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= -1 &&
+    value <= 2147483647
+  );
+}
+
+function isOpenTabSummary(value: unknown): value is OpenTabSummary {
+  if (!isRecord(value)) return false;
+  return (
+    hasExactKeys(value, [
+      "tabId",
+      "windowId",
+      "title",
+      "url",
+      "active",
+      "pinned",
+    ]) &&
+    isTabId(value.tabId) &&
+    isWindowId(value.windowId) &&
+    typeof value.title === "string" &&
+    value.title.length >= 1 &&
+    value.title.length <= 300 &&
+    typeof value.url === "string" &&
+    value.url.length <= 2048 &&
+    sanitizeUrl(value.url) === value.url &&
+    typeof value.active === "boolean" &&
+    typeof value.pinned === "boolean"
+  );
+}
+
+function isJarvisChatData(value: unknown): value is JarvisChatPayload {
+  if (!isRecord(value)) return false;
+  return (
+    hasExactKeys(value, ["conversationId", "reply", "createdAt", "historySaved"]) &&
+    isValidConversationId(value.conversationId) &&
+    typeof value.reply === "string" &&
+    value.reply.length > 0 &&
+    value.reply.length <= JARVIS_REPLY_MAX_CHARS + 1 &&
+    typeof value.createdAt === "string" &&
+    !Number.isNaN(Date.parse(value.createdAt)) &&
+    typeof value.historySaved === "boolean"
   );
 }
 
@@ -495,6 +595,39 @@ function validateRequestPayload(
       }
       return { ok: true };
     }
+    case "SEND_JARVIS_RESEARCH": {
+      if (!hasExactKeys(payload, ["conversationId", "topic", "sources"])) {
+        return { ok: false, error: "Send research payload has an invalid shape." };
+      }
+      if (!isValidConversationId(payload.conversationId)) {
+        return { ok: false, error: "Invalid conversation id." };
+      }
+      if (!validateResearchTopic(payload.topic).ok) {
+        return { ok: false, error: "Invalid research topic." };
+      }
+      if (!validateJarvisResearchSources(payload.sources)) {
+        return { ok: false, error: "Invalid research sources." };
+      }
+      return { ok: true };
+    }
+    case "EXTRACT_TAB_PAGES": {
+      if (!hasExactKeys(payload, ["tabIds"]) || !Array.isArray(payload.tabIds)) {
+        return { ok: false, error: "Extract tabs payload has an invalid shape." };
+      }
+      const ids = payload.tabIds;
+      if (
+        ids.length < 1 ||
+        ids.length > JARVIS_RESEARCH_MAX_SOURCES ||
+        !ids.every(isTabId) ||
+        new Set(ids).size !== ids.length
+      ) {
+        return {
+          ok: false,
+          error: `Select between 1 and ${JARVIS_RESEARCH_MAX_SOURCES} unique tabs.`,
+        };
+      }
+      return { ok: true };
+    }
     case "GET_CONVERSATION":
     case "DELETE_CONVERSATION": {
       if (!hasExactKeys(payload, ["conversationId"])) {
@@ -591,21 +724,35 @@ export function validateExtensionResponse(
       );
     case "JARVIS_STATUS":
       return isJarvisStatusPayload(value.data);
-    case "JARVIS_CHAT": {
-      if (!isRecord(value.data)) return false;
-      return (
-        hasExactKeys(value.data, ["conversationId", "reply", "createdAt", "historySaved"]) &&
-        isValidConversationId(value.data.conversationId) &&
-        typeof value.data.reply === "string" &&
-        value.data.reply.length > 0 &&
-        value.data.reply.length <= JARVIS_REPLY_MAX_CHARS + 1 &&
-        typeof value.data.createdAt === "string" &&
-        !Number.isNaN(Date.parse(value.data.createdAt)) &&
-        typeof value.data.historySaved === "boolean"
-      );
-    }
+    case "JARVIS_CHAT":
+    case "JARVIS_RESEARCH":
+      return isJarvisChatData(value.data);
     case "PAGE_CONTEXT":
       return isBrowserContextRecord(value.data);
+    case "OPEN_TABS":
+      return (
+        Array.isArray(value.data) &&
+        value.data.length <= 50 &&
+        value.data.every(isOpenTabSummary)
+      );
+    case "TAB_PAGES": {
+      if (!Array.isArray(value.data)) return false;
+      if (
+        value.data.length < 1 ||
+        value.data.length > JARVIS_RESEARCH_MAX_SOURCES ||
+        !value.data.every(isBrowserContextRecord)
+      ) {
+        return false;
+      }
+      const records = value.data as BrowserContextRecord[];
+      return (
+        records.every(
+          (record) =>
+            !record.tab.incognito && sanitizeUrl(record.url) === record.url,
+        ) &&
+        new Set(records.map((record) => record.tab.tabId)).size === records.length
+      );
+    }
     case "CONVERSATION_LIST":
       return Array.isArray(value.data) && value.data.every(isConversationSummary);
     case "CONVERSATION":

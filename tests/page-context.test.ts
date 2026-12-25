@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { extractPageSnapshot } from "../src/content/content-script";
-import { extractActivePageSnapshot } from "../src/background/page-context";
+import {
+  extractActivePageSnapshot,
+  extractTabPageSnapshots,
+} from "../src/background/page-context";
 import {
   isExtractPageMessage,
   validatePageSnapshot,
@@ -244,6 +247,127 @@ test("content script extraction excludes form controls and bounds text", () => {
     getSelection: () => null,
   } as unknown as Window;
   assert.equal(extractPageSnapshot(fallbackDoc, fallbackWin).pageText, "Fallback text");
+});
+
+test("selected tab extraction reads only chosen tabs, filters each and reports failures", async () => {
+  const fake = createBackgroundFake();
+  fake.permissionsState.siteGranted = true;
+  fake.tabsState.queryResult = [
+    {
+      id: 7,
+      windowId: 2,
+      title: "First tab",
+      url: "https://example.com/first?token=SECRET_A#frag",
+      active: true,
+      pinned: false,
+      incognito: false,
+    },
+    {
+      id: 8,
+      windowId: 2,
+      title: "Second tab",
+      url: "https://example.com/second?keep=1&session=SECRET_B",
+      active: false,
+      pinned: true,
+      incognito: false,
+    },
+    { id: 9, windowId: 2, title: "Internal", url: "chrome://extensions", active: false },
+    { id: 10, windowId: 2, title: "Private", url: "https://private.example/", active: false, incognito: true },
+  ];
+  fake.tabsState.sendByTab = {
+    7: {
+      schemaVersion: 1,
+      title: "  First tab  ",
+      url: "https://example.com/first?token=SECRET_A#frag",
+      selectionText: "  chosen words  ",
+      pageText: "  First visible text.  ",
+    },
+    8: {
+      schemaVersion: 1,
+      title: "Second tab",
+      url: "https://example.com/second?keep=1&session=SECRET_B",
+      selectionText: "",
+      pageText: "Second visible text.",
+    },
+  };
+
+  const result = await extractTabPageSnapshots(fake.api, [7, 8]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.records.length, 2);
+  assert.equal(result.records[0]?.tab.tabId, 7);
+  assert.equal(result.records[0]?.tab.active, true);
+  assert.equal(result.records[0]?.url, "https://example.com/first");
+  assert.equal(result.records[0]?.pageTitle, "First tab");
+  assert.equal(result.records[0]?.pageText, "First visible text.");
+  assert.equal(result.records[0]?.selectionText, "chosen words");
+  assert.equal(result.records[1]?.tab.tabId, 8);
+  assert.equal(result.records[1]?.tab.active, false);
+  assert.equal(result.records[1]?.tab.pinned, true);
+  assert.equal(result.records[1]?.url, "https://example.com/second?keep=1");
+  assert.equal(result.records[1]?.selectionText, null);
+  assert.equal(result.records[1]?.pageText, "Second visible text.");
+  assert.equal(result.records[1]?.privacy.filtered, true);
+  assert.deepEqual(
+    fake.tabsState.sendCalls.map((call) => call.tabId),
+    [7, 8],
+  );
+  assert.deepEqual(fake.tabsState.injectedFiles, [
+    ["content/content-script.js"],
+    ["content/content-script.js"],
+  ]);
+  assert.deepEqual(fake.tabsState.queryCalls.at(-1), {});
+  assert.doesNotMatch(JSON.stringify(result.records), /SECRET_A|SECRET_B|frag/);
+
+  fake.permissionsState.siteGranted = false;
+  const denied = await extractTabPageSnapshots(fake.api, [7]);
+  assert.equal(denied.ok, false);
+  if (!denied.ok) assert.equal(denied.code, "SITE_ACCESS_NOT_GRANTED");
+  fake.permissionsState.siteGranted = true;
+
+  for (const bad of [[], [7, 7], [7, 8, 9, 10], [7.5], [-1]]) {
+    const invalid = await extractTabPageSnapshots(fake.api, bad);
+    assert.equal(invalid.ok, false);
+    if (!invalid.ok) assert.equal(invalid.code, "INVALID_REQUEST");
+  }
+
+  const missing = await extractTabPageSnapshots(fake.api, [99]);
+  assert.equal(missing.ok, false);
+  if (!missing.ok) {
+    assert.equal(missing.code, "PAGE_UNSUPPORTED");
+    assert.match(missing.error, /no longer open/);
+  }
+  const internal = await extractTabPageSnapshots(fake.api, [9]);
+  assert.equal(internal.ok, false);
+  if (!internal.ok) assert.equal(internal.code, "PAGE_UNSUPPORTED");
+  const incognito = await extractTabPageSnapshots(fake.api, [10]);
+  assert.equal(incognito.ok, false);
+  if (!incognito.ok) assert.equal(incognito.code, "PAGE_UNSUPPORTED");
+
+  fake.tabsState.sendByTab = {
+    7: {
+      schemaVersion: 1,
+      title: "First tab",
+      url: "https://example.com/first",
+      selectionText: null,
+      pageText: "First visible text.",
+    },
+    8: {
+      schemaVersion: 1,
+      title: "Forged",
+      url: "https://evil.example/",
+      selectionText: null,
+      pageText: "x",
+    },
+  };
+  const mismatch = await extractTabPageSnapshots(fake.api, [7, 8]);
+  assert.equal(mismatch.ok, false);
+  if (!mismatch.ok) assert.equal(mismatch.code, "EXTRACTION_FAILED");
+
+  fake.tabsState.injectError = new Error("blocked");
+  const injectFailed = await extractTabPageSnapshots(fake.api, [7]);
+  assert.equal(injectFailed.ok, false);
+  if (!injectFailed.ok) assert.equal(injectFailed.code, "EXTRACTION_FAILED");
 });
 
 test("content script removal handles form controls without reading their values", () => {

@@ -23,10 +23,13 @@ export const DEFAULT_JARVIS_BASE_URL = "http://127.0.0.1:8765";
 export const JARVIS_BRIDGE_PATHS = {
   health: "/api/wt/v1/health",
   chat: "/api/wt/v1/chat",
+  research: "/api/wt/v1/research",
 } as const;
 
 export const JARVIS_TOKEN_MAX_CHARS = 4096;
 export const JARVIS_MESSAGE_MAX_CHARS = 4000;
+export const JARVIS_RESEARCH_TOPIC_MAX_CHARS = 2000;
+export const JARVIS_RESEARCH_MAX_SOURCES = 3;
 export const JARVIS_REPLY_MAX_CHARS = 16000;
 export const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
@@ -53,6 +56,17 @@ export interface JarvisChatRequest {
   conversationId: string;
   message: string;
   context: JarvisPageContext | null;
+  client: {
+    name: "WTJSE";
+    version: string;
+  };
+}
+
+export interface JarvisResearchRequest {
+  protocolVersion: typeof JARVIS_PROTOCOL_VERSION;
+  conversationId: string;
+  topic: string;
+  sources: JarvisPageContext[];
   client: {
     name: "WTJSE";
     version: string;
@@ -180,6 +194,28 @@ export function validateChatMessage(
   return { ok: true, message: cleaned };
 }
 
+export function validateResearchTopic(
+  value: unknown,
+): { ok: true; topic: string } | { ok: false; error: string } {
+  if (typeof value !== "string") {
+    return { ok: false, error: "Enter a research topic." };
+  }
+  const cleaned = value
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, " ")
+    .trim();
+  if (!cleaned) {
+    return { ok: false, error: "Enter a research topic." };
+  }
+  if (cleaned.length > JARVIS_RESEARCH_TOPIC_MAX_CHARS) {
+    return {
+      ok: false,
+      error: `Research topics are limited to ${JARVIS_RESEARCH_TOPIC_MAX_CHARS} characters.`,
+    };
+  }
+  return { ok: true, topic: cleaned };
+}
+
 export function isValidConversationId(value: unknown): value is string {
   return typeof value === "string" && CONVERSATION_ID_PATTERN.test(value);
 }
@@ -233,6 +269,17 @@ export function validateJarvisPageContext(
     return false;
   }
   return true;
+}
+
+export function validateJarvisResearchSources(
+  value: unknown,
+): value is JarvisPageContext[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= JARVIS_RESEARCH_MAX_SOURCES &&
+    value.every(validateJarvisPageContext)
+  );
 }
 
 export function validateJarvisHealthResponse(

@@ -17,7 +17,7 @@
           <h1>WTJSE</h1>
         </div>
         <div class="header-actions">
-          <span class="badge badge-accent">Phase 2 · JARVIS bridge</span>
+          <span class="badge badge-accent">Phase 3 · Research workspace</span>
           <button type="button" class="btn btn-quiet btn-small" id="refresh-status-button">Refresh status</button>
         </div>
       </header>
@@ -57,16 +57,16 @@
             <span class="nav-glyph" aria-hidden="true">⚙</span>
             <span>Settings</span>
           </button>
-          <p class="nav-note">Phase 2 adds the local JARVIS bridge, explicit page context and local history. Open Tabs, research and Saarthi remain later phases.</p>
+          <p class="nav-note">Phase 3 adds explicit Open Tabs, selected cross-tab context and JARVIS-orchestrated research. Send to Saarthi remains Phase 4.</p>
         </nav>
 
         <main class="sidepanel-main" id="main-content" tabindex="-1">
           <p class="message" id="sidepanel-error" role="alert" hidden></p>
 
           <section class="page" id="page-home" data-page="home">
-            <p class="page-kicker">Phase 2 · Local JARVIS bridge</p>
+            <p class="page-kicker">Phase 3 · Research workspace</p>
             <h1>Local JARVIS, with explicit browser context.</h1>
-            <p class="page-lead">WTJSE is the independent browser extension layer for JARVIS and Saarthi Studio. Phase 2 adds a reviewed local JARVIS bridge contract, authenticated chat, on-demand page context and opt-in local conversation history.</p>
+            <p class="page-lead">WTJSE is the independent browser extension layer for JARVIS and Saarthi Studio. Phase 3 adds an explicit Open Tabs overview, filtered cross-tab context and research orchestration through the local JARVIS bridge.</p>
 
             <div class="status-grid" aria-label="WTJSE status overview">
               <div class="card">
@@ -100,7 +100,7 @@
                     <span class="status-indicator" aria-hidden="true"></span>
                     <div class="status-copy">
                       <span class="status-label" id="side-monitoring-status-label">Off</span>
-                      <p class="status-detail" id="side-monitoring-status-detail">Continuous browser monitoring is deferred to a later phase.</p>
+                      <p class="status-detail" id="side-monitoring-status-detail">Continuous browser monitoring is not enabled. Open Tabs and page reads happen only on explicit clicks.</p>
                     </div>
                   </li>
                 </ul>
@@ -120,11 +120,12 @@
             </div>
 
             <div class="card">
-              <h2 class="card-title">Phase 2 boundary</h2>
-              <p class="card-note">WTJSE can talk only to a local JARVIS bridge that you configure. Page content is read only after an explicit click and sent only when you attach it and press Send. No continuous monitoring, research, Saarthi calls or automatic transmission exist.</p>
+              <h2 class="card-title">Phase 3 boundary</h2>
+              <p class="card-note">WTJSE can talk only to a local JARVIS bridge that you configure. Tab metadata is listed only on click. Page content is read only after an explicit click and sent only when you press Send or Start research. No continuous monitoring, Saarthi calls or automatic transmission exist.</p>
               <ul class="future-list">
                 <li><strong>Implemented in Phase 2:</strong> local JARVIS bridge connection and session-only token, conversation UI, explicit page context with permission flow, opt-in local conversation history.</li>
-                <li><strong>Later phases:</strong> Open Tabs, research orchestration and JARVIS-orchestrated Saarthi handoff. JARVIS owns reasoning, conversations and memory.</li>
+                <li><strong>Implemented in Phase 3:</strong> explicit Open Tabs metadata view, user-selected cross-tab capture (up to three tabs), privacy filtering before any request, JARVIS-orchestrated research endpoint and research workspace.</li>
+                <li><strong>Phase 4:</strong> JARVIS-orchestrated Saarthi handoff. JARVIS owns reasoning, conversations and memory; WTJSE never calls Saarthi directly.</li>
               </ul>
             </div>
           </section>
@@ -148,7 +149,7 @@
                   </div>
                 </li>
               </ul>
-              <p class="card-note">Bridge contract: <code>GET /api/wt/v1/health</code> and <code>POST /api/wt/v1/chat</code> on <code>127.0.0.1</code> or <code>localhost</code>. The JARVIS-side bridge endpoint is not yet implemented in JARVIS; see <code>docs/JARVIS_BRIDGE_CONTRACT.md</code>.</p>
+              <p class="card-note">Bridge contract: <code>GET /api/wt/v1/health</code>, <code>POST /api/wt/v1/chat</code> and <code>POST /api/wt/v1/research</code> on <code>127.0.0.1</code> or <code>localhost</code>. The JARVIS-side bridge endpoint is not yet implemented in JARVIS; see <code>docs/JARVIS_BRIDGE_CONTRACT.md</code>.</p>
             </div>
 
             <div class="card chat-card">
@@ -241,32 +242,95 @@
           </section>
 
           <section class="page" id="page-open-tabs" data-page="open-tabs" hidden>
-            <p class="page-kicker">Phase 3+</p>
+            <p class="page-kicker">Phase 3 · Explicit tab overview</p>
             <h1>Open Tabs</h1>
-            <p class="page-lead">Tab monitoring and cross-tab views are deferred to a later phase.</p>
-            <div class="placeholder-box">
-              <h2>Tab overview placeholder</h2>
-              <p>The <code>tabs</code> permission is prepared for future metadata views. Phase 2 does not list, watch or analyze open tabs.</p>
-              <ul class="future-list">
-                <li>User-visible tab metadata overview.</li>
-                <li>Explicit cross-tab analysis controls.</li>
-                <li>Privacy filtering before any analysis request.</li>
+            <p class="page-lead">List open HTTP and HTTPS tabs only when you click Refresh tabs. Titles and URLs are filtered before display. No page text is read from this page.</p>
+            <div class="card">
+              <div class="section-heading-row">
+                <h2 class="card-title">Open tab metadata</h2>
+                <button type="button" class="btn btn-primary btn-small" id="refresh-open-tabs-button">Refresh tabs</button>
+              </div>
+              <p class="card-note">Only tab titles, sanitized URLs and active/pinned state are shown. Tabs are not watched or refreshed automatically. Incognito and browser-internal tabs are omitted.</p>
+              <p class="message" id="open-tabs-error" role="alert" hidden></p>
+              <p class="message" id="open-tabs-status" role="status" hidden></p>
+              <p class="chat-empty" id="open-tabs-empty">Click Refresh tabs to list open HTTP and HTTPS tabs.</p>
+              <div class="tab-list" id="open-tabs-list" role="group" aria-label="Open tabs"></div>
+              <div class="selection-bar">
+                <span class="field-hint" id="open-tabs-selection-count">0 selected · up to 3</span>
+                <button type="button" class="btn btn-secondary btn-small" id="research-selected-tabs-button" disabled>Use selected in Research</button>
+              </div>
+              <p class="card-note">Cross-tab research uses at most three selected tabs. Page text is read only on the Research page after you click Read selected tabs.</p>
+            </div>
+            <div class="card">
+              <h2 class="card-title">Privacy boundary</h2>
+              <ul class="permission-list">
+                <li>Selecting tabs reads metadata only; no DOM, form values or page text is accessed here.</li>
+                <li>URL fragments, credentials and sensitive query parameters are removed before display.</li>
+                <li>Nothing is sent to JARVIS from this page.</li>
               </ul>
             </div>
           </section>
 
           <section class="page" id="page-research" data-page="research" hidden>
-            <p class="page-kicker">Phase 3+</p>
+            <p class="page-kicker">Phase 3 · JARVIS-orchestrated research</p>
             <h1>Research</h1>
-            <p class="page-lead">Browser research is not implemented in Phase 2.</p>
-            <div class="placeholder-box">
-              <h2>Research workspace placeholder</h2>
-              <p>Research orchestration belongs to JARVIS. WTJSE provides only explicit browser context and user interaction in Phase 2.</p>
-              <ul class="future-list">
-                <li>JARVIS-orchestrated research sessions.</li>
-                <li>User-selected page context and citations.</li>
-                <li>No automatic webpage transmission.</li>
+            <p class="page-lead">Choose up to three tabs, read them explicitly, review the filtered previews and send your topic to JARVIS. JARVIS owns research reasoning; WTJSE never calls an LLM provider or Saarthi.</p>
+
+            <div class="card">
+              <div class="section-heading-row">
+                <h2 class="card-title">JARVIS connection</h2>
+                <span class="field-hint">Research bridge: <code>POST /api/wt/v1/research</code></span>
+              </div>
+              <ul class="status-list" aria-live="polite">
+                <li class="status-row" id="research-jarvis-status-row" data-state="disconnected">
+                  <span class="status-indicator" aria-hidden="true"></span>
+                  <div class="status-copy">
+                    <span class="status-label" id="research-jarvis-status-label">Not connected</span>
+                    <p class="status-detail" id="research-jarvis-status-detail">Configure the local bridge in Settings, then check the connection.</p>
+                  </div>
+                </li>
               </ul>
+              <p class="card-note">The research endpoint is part of the proposed local JARVIS bridge contract. See <code>docs/JARVIS_BRIDGE_CONTRACT.md</code>.</p>
+            </div>
+
+            <div class="card">
+              <div class="section-heading-row">
+                <h2 class="card-title">1. Select source tabs</h2>
+                <button type="button" class="btn btn-quiet btn-small" id="load-research-tabs-button">Load open tabs</button>
+              </div>
+              <p class="card-note">Tabs are listed only on click. Select up to three. You can also select tabs in Open Tabs and bring them here.</p>
+              <p class="message" id="research-error" role="alert" hidden></p>
+              <p class="message" id="research-status" role="status" hidden></p>
+              <p class="field-hint" id="research-selected-count">0 selected · up to 3</p>
+              <p class="chat-empty" id="research-tabs-empty">Click Load open tabs, then select up to three tabs to read.</p>
+              <div class="tab-list" id="research-tab-list" role="group" aria-label="Research source tabs"></div>
+              <div class="settings-actions">
+                <button type="button" class="btn btn-secondary btn-small" id="read-selected-tabs-button" disabled>Read selected tabs</button>
+                <button type="button" class="btn btn-quiet btn-small" id="clear-research-sources-button" disabled>Clear sources</button>
+              </div>
+            </div>
+
+            <div class="card" id="research-sources-card" hidden>
+              <h2 class="card-title">2. Review filtered sources</h2>
+              <p class="card-note" id="research-sources-summary"></p>
+              <div class="research-sources-list" id="research-sources-list"></div>
+              <p class="card-note">Page text is filtered in the background, held in memory only, and never saved to local history. Forms, passwords, cookies and scripts are excluded.</p>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">3. Ask JARVIS to research</h2>
+              <label class="field-label" for="research-topic">Research topic or question</label>
+              <textarea id="research-topic" class="text-input chat-input" rows="3" maxlength="2000" placeholder="Compare these tabs and summarize the key differences…"></textarea>
+              <div class="settings-actions">
+                <button type="button" class="btn btn-primary btn-small" id="start-research-button" disabled>Start research</button>
+              </div>
+              <p class="card-note">Nothing is sent until you click Start research. The request contains your topic and filtered text from the selected tabs only.</p>
+            </div>
+
+            <div class="card" id="research-result-card" hidden>
+              <h2 class="card-title">JARVIS research reply</h2>
+              <p class="research-result-text" id="research-result-text"></p>
+              <p class="card-note" id="research-result-note"></p>
             </div>
           </section>
 
@@ -308,7 +372,7 @@
           <section class="page" id="page-settings" data-page="settings" hidden>
             <p class="page-kicker">Settings</p>
             <h1>Settings</h1>
-            <p class="page-lead">JARVIS bridge configuration, local history, optional permissions and the Phase 2 privacy boundary.</p>
+            <p class="page-lead">JARVIS bridge configuration, local history, optional permissions and the Phase 3 privacy boundary.</p>
 
             <div class="settings-grid">
               <div class="card">
@@ -316,7 +380,7 @@
                 <dl class="detail-list">
                   <div>
                     <dt>Version</dt>
-                    <dd id="settings-version">v0.2.0</dd>
+                    <dd id="settings-version">v0.3.0</dd>
                   </div>
                   <div>
                     <dt>Lifecycle</dt>
@@ -357,7 +421,7 @@
 
               <div class="card">
                 <h2 class="card-title">Website access</h2>
-                <p class="card-note">Broad host access is optional. WTJSE does not request it at install and uses it only when you click Read current page in Current Page. It is not used for monitoring.</p>
+                <p class="card-note">Broad host access is optional. WTJSE does not request it at install and uses it only when you click Read current page in Current Page or Read selected tabs in Research. It is not used for monitoring.</p>
                 <p class="access-status-line">
                   <span class="status-indicator" aria-hidden="true"></span>
                   <span class="status-label" id="site-access-status" data-state="disconnected">Checking website access…</span>
@@ -382,10 +446,10 @@
               <div class="card">
                 <h2 class="card-title">Permissions declared</h2>
                 <ul class="permission-list">
-                  <li><code>tabs</code> — reads active tab metadata when you explicitly read a page; does not read page contents by itself.</li>
+                  <li><code>tabs</code> — reads tab metadata for explicit Open Tabs, Current Page and Research actions; does not read page contents by itself.</li>
                   <li><code>storage</code> — local lifecycle state, settings and opt-in conversation history.</li>
                   <li><code>sidePanel</code> — lets the popup open this side panel.</li>
-                  <li><code>scripting</code> — injects the bounded content script only on Read current page.</li>
+                  <li><code>scripting</code> — injects the bounded content script only on Read current page or Read selected tabs.</li>
                   <li><code>activeTab</code> — temporary access after a user action.</li>
                   <li><code>optional_host_permissions</code> — HTTP/HTTPS pages only after you click Grant, plus loopback access for the local JARVIS bridge.</li>
                 </ul>
@@ -394,7 +458,7 @@
               <div class="card">
                 <h2 class="card-title">Privacy and security</h2>
                 <ul class="permission-list">
-                  <li>No automatic page reads, continuous monitoring or automatic sending.</li>
+                  <li>No automatic page reads, continuous monitoring or automatic sending. Tab listing, source reads and research requests happen only on explicit clicks.</li>
                   <li>Form values, passwords, cookies, storage and credentials are never read or collected.</li>
                   <li>The JARVIS bridge token stays in background session storage and is never exposed to webpage scripts.</li>
                   <li>All JARVIS traffic goes only to a loopback address that you configure; WTJSE never calls an LLM provider or Saarthi directly.</li>
@@ -412,7 +476,7 @@
         <span class="status-pill" id="footer-extension-state">Extension: Starting…</span>
         <span class="status-pill" id="footer-jarvis-state">JARVIS: Not connected</span>
         <span class="status-pill" id="footer-monitoring-state">Monitoring: Off</span>
-        <span class="footer-note">Phase 2 · explicit capture only</span>
+        <span class="footer-note">Phase 3 · explicit capture only</span>
       </footer>
     </div>
     <script type="module" src="sidepanel.js"></script>

@@ -8,7 +8,9 @@ import {
   validateJarvisChatResponse,
   validateJarvisHealthResponse,
   validateJarvisPageContext,
+  validateJarvisResearchSources,
   validateJarvisToken,
+  validateResearchTopic,
 } from "../src/communication/jarvis-contract";
 import {
   createJarvisService,
@@ -98,6 +100,12 @@ test("token and chat message validation enforce bounds and safe characters", () 
   assert.equal(validateChatMessage("   ").ok, false);
   assert.equal(validateChatMessage("x".repeat(4001)).ok, false);
   assert.equal(validateChatMessage("x".repeat(4000)).ok, true);
+  const topic = validateResearchTopic("  Compare\r\nthese tabs\u0000  ");
+  assert.equal(topic.ok, true);
+  if (topic.ok) assert.equal(topic.topic, "Compare\nthese tabs");
+  assert.equal(validateResearchTopic("   ").ok, false);
+  assert.equal(validateResearchTopic("x".repeat(2001)).ok, false);
+  assert.equal(validateResearchTopic("x".repeat(2000)).ok, true);
 });
 
 test("page context built for JARVIS strips URL secrets and bounds text", () => {
@@ -152,6 +160,18 @@ test("page context built for JARVIS strips URL secrets and bounds text", () => {
     }),
     false,
   );
+  const source = {
+    pageTitle: "Example",
+    url: "https://example.com/",
+    selectionText: null,
+    pageText: "Visible",
+  };
+  assert.equal(validateJarvisResearchSources([source]), true);
+  assert.equal(validateJarvisResearchSources([source, source, source]), true);
+  assert.equal(validateJarvisResearchSources([]), false);
+  assert.equal(validateJarvisResearchSources([source, source, source, source]), false);
+  assert.equal(validateJarvisResearchSources([{ ...source, url: "javascript:alert(1)" }]), false);
+  assert.equal(validateJarvisResearchSources(null), false);
 });
 
 test("bridge health and chat responses are validated strictly", () => {
@@ -528,6 +548,152 @@ test("chat reports not configured and permission errors without sending network 
   });
   assert.equal(invalid.ok, false);
   if (!invalid.ok) assert.equal(invalid.code, "JARVIS_INVALID_REQUEST");
+});
+
+test("research sends multi-tab sources to the bridge and enforces configuration and validation", async () => {
+  const fake = createBackgroundFake();
+  fake.permissionsState.jarvisGranted = true;
+  configureStoredConnection(fake);
+  const calls: FetchCall[] = [];
+  let researchMode: "ok" | "401" | "mismatch" | "invalid-json" = "ok";
+  const service = createJarvisService(fake.api, fake.logger, {
+    fetchImpl: async (input, init) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      if (researchMode === "401") return jsonResponse({ error: { code: "auth" } }, 401);
+      if (researchMode === "mismatch") return chatOk("res-other-0001");
+      if (researchMode === "invalid-json") return new Response("not json", { status: 200 });
+      return chatOk("res-test-0001", "Research reply from JARVIS.");
+    },
+  });
+  const sources = [
+    buildJarvisPageContext(sampleContext({ pageText: "First visible text." })),
+    buildJarvisPageContext(
+      sampleContext({
+        recordId: "ctx-test-0002",
+        pageTitle: "Second page",
+        url: "https://example.com/second",
+        pageText: "Second visible text.",
+        selectionText: null,
+        tab: {
+          ...sampleContext().tab,
+          tabId: 8,
+          title: "Second page",
+          url: "https://example.com/second",
+        },
+      }),
+    ),
+  ].filter((source): source is NonNullable<typeof source> => source !== null);
+
+  const result = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "  Compare these tabs  ",
+    sources,
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.response.reply, "Research reply from JARVIS.");
+    assert.equal(result.response.conversationId, "res-test-0001");
+  }
+  const call = calls.find((item) => item.url.endsWith("/api/wt/v1/research"));
+  assert.ok(call);
+  assert.equal(call?.init.method, "POST");
+  const headers = call?.init.headers as Record<string, string>;
+  assert.equal(headers.Authorization, "Bearer bridge-token-123");
+  assert.equal(headers["Content-Type"], "application/json");
+  const body = JSON.parse(String(call?.init.body)) as Record<string, any>;
+  assert.equal(body.protocolVersion, 1);
+  assert.equal(body.conversationId, "res-test-0001");
+  assert.equal(body.topic, "Compare these tabs");
+  assert.equal(body.sources.length, 2);
+  assert.equal(body.sources[0].pageText, "First visible text.");
+  assert.equal(body.sources[1].url, "https://example.com/second");
+  assert.deepEqual(body.client, { name: "WTJSE", version: "0.3.0" });
+  const logs = fake.logs.map((entry) => entry.message).join("\n");
+  assert.doesNotMatch(logs, /bridge-token-123|Compare these tabs|First visible text/);
+
+  researchMode = "401";
+  const authFailure = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "Compare",
+    sources,
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(authFailure.ok, false);
+  if (!authFailure.ok) assert.equal(authFailure.code, "JARVIS_AUTHENTICATION_FAILED");
+
+  researchMode = "mismatch";
+  const mismatch = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "Compare",
+    sources,
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(mismatch.ok, false);
+  if (!mismatch.ok) assert.equal(mismatch.code, "JARVIS_INVALID_RESPONSE");
+
+  researchMode = "invalid-json";
+  const badJson = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "Compare",
+    sources,
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(badJson.ok, false);
+  if (!badJson.ok) assert.equal(badJson.code, "JARVIS_INVALID_RESPONSE");
+
+  const callsBefore = calls.length;
+  const invalidTopic = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "   ",
+    sources,
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(invalidTopic.ok, false);
+  if (!invalidTopic.ok) assert.equal(invalidTopic.code, "JARVIS_INVALID_REQUEST");
+  const invalidSources = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "Compare",
+    sources: [],
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(invalidSources.ok, false);
+  if (!invalidSources.ok) assert.equal(invalidSources.code, "JARVIS_INVALID_REQUEST");
+  assert.equal(calls.length, callsBefore);
+});
+
+test("research reports missing configuration and permission without network traffic", async () => {
+  const fake = createBackgroundFake();
+  let fetchCalls = 0;
+  const service = createJarvisService(fake.api, fake.logger, {
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      return healthOk();
+    },
+  });
+  const sources = [
+    buildJarvisPageContext(sampleContext()),
+  ].filter((source): source is NonNullable<typeof source> => source !== null);
+  const notConfigured = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "Compare",
+    sources,
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(notConfigured.ok, false);
+  if (!notConfigured.ok) assert.equal(notConfigured.code, "JARVIS_NOT_CONFIGURED");
+
+  configureStoredConnection(fake);
+  fake.permissionsState.jarvisGranted = false;
+  const permission = await service.sendResearch({
+    conversationId: "res-test-0001",
+    topic: "Compare",
+    sources,
+    extensionVersion: "0.3.0",
+  });
+  assert.equal(permission.ok, false);
+  if (!permission.ok) assert.equal(permission.code, "JARVIS_PERMISSION_REQUIRED");
+  assert.equal(fetchCalls, 0);
 });
 
 test("clearing the token removes it from session storage and resets status", async () => {

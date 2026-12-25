@@ -314,3 +314,129 @@ body {
     width: 100%;
   }
 }
+
+.tab-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.tab-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid var(--wt-border);
+  border-radius: var(--wt-radius-sm);
+  background: rgba(10, 17, 31, 0.62);
+}
+
+.tab-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.tab-checkbox {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--wt-accent);
+}
+
+.tab-copy {
+  min-width: 0;
+}
+
+.tab-title {
+  margin: 0;
+  color: var(--wt-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.tab-url {
+  margin: 2px 0 0;
+  color: var(--wt-muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.tab-badges {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.research-sources-list {
+  display: grid;
+  gap: 9px;
+  margin: 10px 0;
+}
+
+.research-source-item {
+  padding: 10px 11px;
+  border: 1px solid var(--wt-border);
+  border-radius: var(--wt-radius-sm);
+  background: rgba(10, 17, 31, 0.62);
+}
+
+.research-source-title,
+.research-source-url,
+.research-source-meta,
+.research-source-preview {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.research-source-title {
+  color: var(--wt-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.research-source-url {
+  margin-top: 2px;
+  color: var(--wt-muted);
+  font-size: 0.72rem;
+}
+
+.research-source-meta {
+  margin-top: 4px;
+  color: var(--wt-accent);
+  font-size: 0.7rem;
+}
+
+.research-source-preview {
+  margin-top: 5px;
+  color: var(--wt-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.research-result-text {
+  margin: 8px 0;
+  color: var(--wt-text);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

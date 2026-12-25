@@ -103,6 +103,9 @@ export async function initializePopup(
   onButtonClick(doc, "quick-read-page-button", () => {
     void openSidePanelPage(doc, api, "current-page");
   });
+  onButtonClick(doc, "quick-research-button", () => {
+    void openSidePanelPage(doc, api, "research");
+  });
 
   const [lifecycleResult, jarvisResult] = await Promise.allSettled([
     requestLifecycleStatus(api.runtime),

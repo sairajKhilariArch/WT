@@ -17,6 +17,7 @@ import type {
   ExtensionSettings,
   JarvisStatusPayload,
   LifecycleState,
+  OpenTabSummary,
 } from "./types";
 
 export interface RuntimeClientLike {
@@ -161,6 +162,44 @@ export async function extractActivePage(
     runtime,
     "EXTRACT_ACTIVE_PAGE",
     "PAGE_CONTEXT",
+  );
+}
+
+export async function listOpenTabs(
+  runtime: RuntimeClientLike,
+): Promise<OpenTabSummary[]> {
+  return requestData<"LIST_OPEN_TABS", OpenTabSummary[]>(
+    runtime,
+    "LIST_OPEN_TABS",
+    "OPEN_TABS",
+  );
+}
+
+export async function extractTabPages(
+  runtime: RuntimeClientLike,
+  tabIds: number[],
+): Promise<BrowserContextRecord[]> {
+  return requestData<"EXTRACT_TAB_PAGES", BrowserContextRecord[]>(
+    runtime,
+    "EXTRACT_TAB_PAGES",
+    "TAB_PAGES",
+    { tabIds },
+  );
+}
+
+export async function sendJarvisResearch(
+  runtime: RuntimeClientLike,
+  input: {
+    conversationId: string;
+    topic: string;
+    sources: JarvisPageContext[];
+  },
+): Promise<JarvisChatPayload> {
+  return requestData<"SEND_JARVIS_RESEARCH", JarvisChatPayload>(
+    runtime,
+    "SEND_JARVIS_RESEARCH",
+    "JARVIS_RESEARCH",
+    input,
   );
 }
 

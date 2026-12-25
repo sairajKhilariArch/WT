@@ -7,10 +7,13 @@ import {
   validateJarvisChatResponse,
   validateJarvisHealthResponse,
   validateJarvisPageContext,
+  validateJarvisResearchSources,
   validateJarvisToken,
+  validateResearchTopic,
   type JarvisChatRequest,
   type JarvisChatResponse,
   type JarvisPageContext,
+  type JarvisResearchRequest,
 } from "../communication/jarvis-contract";
 import type { ExtensionErrorCode } from "../communication/messages";
 import { JARVIS_HOST_ORIGINS } from "../security/permissions";
@@ -72,6 +75,12 @@ export interface JarvisService {
     conversationId: string;
     message: string;
     context: JarvisPageContext | null;
+    extensionVersion: string;
+  }): Promise<JarvisSendResult>;
+  sendResearch(input: {
+    conversationId: string;
+    topic: string;
+    sources: JarvisPageContext[];
     extensionVersion: string;
   }): Promise<JarvisSendResult>;
 }
@@ -593,12 +602,168 @@ export function createJarvisService(
     return { ok: true, response: validated.response };
   }
 
+  async function sendResearch(input: {
+    conversationId: string;
+    topic: string;
+    sources: JarvisPageContext[];
+    extensionVersion: string;
+  }): Promise<JarvisSendResult> {
+    const topic = validateResearchTopic(input.topic);
+    if (!topic.ok) {
+      return { ok: false, code: "JARVIS_INVALID_REQUEST", error: topic.error };
+    }
+    if (!validateJarvisResearchSources(input.sources)) {
+      return {
+        ok: false,
+        code: "JARVIS_INVALID_REQUEST",
+        error: "Research sources are invalid.",
+      };
+    }
+    const settings = await readSettings();
+    const baseUrl = settings.jarvis.baseUrl;
+    const token = await readToken();
+    const access = await localAccessGranted();
+    const missing = missingConfigurationStatus(settings, Boolean(token), access, null);
+    if (missing) {
+      const code: ExtensionErrorCode =
+        missing.label === "Permission needed"
+          ? "JARVIS_PERMISSION_REQUIRED"
+          : "JARVIS_NOT_CONFIGURED";
+      return { ok: false, code, error: missing.detail };
+    }
+    const normalized = normalizeJarvisBaseUrl(baseUrl);
+    if (!normalized.ok || !token) {
+      return {
+        ok: false,
+        code: "JARVIS_NOT_CONFIGURED",
+        error: "Complete the JARVIS bridge settings first.",
+      };
+    }
+
+    const request: JarvisResearchRequest = {
+      protocolVersion: JARVIS_PROTOCOL_VERSION,
+      conversationId: input.conversationId,
+      topic: topic.topic,
+      sources: input.sources,
+      client: { name: "WTJSE", version: input.extensionVersion },
+    };
+    const checkedAt = nowIso(now);
+    const result = await fetchWithTimeout(
+      `${normalized.baseUrl}${JARVIS_BRIDGE_PATHS.research}`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(request),
+        cache: "no-store",
+      },
+      chatTimeoutMs,
+    );
+    if (!result.ok) {
+      const status = makeStatus(
+        "service_unavailable",
+        "Service unavailable",
+        result.timedOut
+          ? "The local JARVIS bridge did not respond in time."
+          : "Cannot reach the local JARVIS bridge.",
+        checkedAt,
+      );
+      await cacheStatus(status);
+      logger.warn(
+        `[WTJSE] JARVIS research failed: ${result.timedOut ? "timeout" : "network_error"}.`,
+      );
+      return {
+        ok: false,
+        code: "JARVIS_UNAVAILABLE",
+        error: result.timedOut
+          ? "The local JARVIS bridge did not respond in time."
+          : "Cannot reach the local JARVIS bridge.",
+      };
+    }
+    const response = result.response;
+    if (response.status === 401 || response.status === 403) {
+      const status = makeStatus(
+        "authentication_failed",
+        "Authentication failed",
+        "JARVIS rejected the bridge token.",
+        checkedAt,
+      );
+      await cacheStatus(status);
+      logger.warn("[WTJSE] JARVIS research failed: authentication.");
+      return {
+        ok: false,
+        code: "JARVIS_AUTHENTICATION_FAILED",
+        error: "JARVIS rejected the bridge token.",
+      };
+    }
+    if (response.status === 404) {
+      return {
+        ok: false,
+        code: "JARVIS_UNAVAILABLE",
+        error: "The JARVIS bridge API was not found at this address.",
+      };
+    }
+    if (!response.ok) {
+      const bodyText = await readResponseText(response, 50000).catch(() => "");
+      const errorInfo = parseServerErrorCode(bodyText);
+      const safeMessage = sanitizeServerMessage(errorInfo.message, token);
+      if (errorInfo.code === "model_unavailable") {
+        const status = makeStatus(
+          "model_unavailable",
+          "Model unavailable",
+          safeMessage || "JARVIS has no model available.",
+          checkedAt,
+        );
+        await cacheStatus(status);
+        return {
+          ok: false,
+          code: "JARVIS_MODEL_UNAVAILABLE",
+          error: safeMessage || "JARVIS has no model available.",
+        };
+      }
+      logger.warn(`[WTJSE] JARVIS research failed: HTTP ${response.status}.`);
+      return {
+        ok: false,
+        code: "JARVIS_UNAVAILABLE",
+        error: safeMessage || `The JARVIS bridge returned HTTP ${response.status}.`,
+      };
+    }
+    const bodyText = await readResponseText(response, 100000).catch(() => "");
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch {
+      parsed = null;
+    }
+    const validated = validateJarvisChatResponse(parsed, input.conversationId);
+    if (!validated.ok) {
+      logger.warn("[WTJSE] JARVIS research failed: invalid_response.");
+      return {
+        ok: false,
+        code: "JARVIS_INVALID_RESPONSE",
+        error: validated.error,
+      };
+    }
+    const status = makeStatus(
+      "connected",
+      "Connected",
+      "Last research reply received from the local JARVIS bridge.",
+      checkedAt,
+    );
+    await cacheStatus(status);
+    return { ok: true, response: validated.response };
+  }
+
   return {
     getStatus,
     checkConnection,
     saveConnection,
     clearToken,
     sendChat,
+    sendResearch,
   };
 }
 

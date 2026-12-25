@@ -18,7 +18,7 @@ export const SIDE_PANEL_PAGES: readonly SidePanelPageDefinition[] = [
     id: "home",
     label: "Home",
     title: "Home",
-    description: "Overview of the WTJSE extension and its Phase 2 JARVIS bridge.",
+    description: "Overview of the WTJSE extension and its Phase 3 research workspace.",
   },
   {
     id: "ask-jarvis",
@@ -36,19 +36,19 @@ export const SIDE_PANEL_PAGES: readonly SidePanelPageDefinition[] = [
     id: "open-tabs",
     label: "Open Tabs",
     title: "Open Tabs",
-    description: "Tab overview is planned for a later phase.",
+    description: "Explicit tab metadata overview and cross-tab selection for research.",
   },
   {
     id: "research",
     label: "Research",
     title: "Research",
-    description: "Browser research is planned for a later phase.",
+    description: "Read selected tabs explicitly and request JARVIS-orchestrated research.",
   },
   {
     id: "send-to-saarthi",
     label: "Send to Saarthi",
     title: "Send to Saarthi",
-    description: "Development work is delegated only through JARVIS in a later phase.",
+    description: "Development work will be delegated only through JARVIS in Phase 4.",
   },
   {
     id: "history",
@@ -166,7 +166,7 @@ export function buildStatusSnapshot(
     monitoring: {
       state: "disconnected",
       label: "Off",
-      detail: "Continuous browser monitoring is deferred to a later phase.",
+      detail: "Continuous browser monitoring is not enabled. Open Tabs and page reads happen only on explicit clicks.",
     },
     currentPage,
   };

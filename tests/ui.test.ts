@@ -24,6 +24,7 @@ import {
   sampleConversation,
   sampleJarvisStatus,
   sampleLifecycle,
+  sampleOpenTab,
 } from "./helpers/fakes";
 
 const CONNECTED_JARVIS = sampleJarvisStatus({
@@ -159,7 +160,11 @@ test("popup initializes statuses, version and action controls", async () => {
   doc.element("quick-read-page-button").click();
   await flushAsync();
   assert.equal(fake.sessionWrites.at(-1)?.["wtjse.pendingSidePanelPage.v1"], "current-page");
-  assert.equal(fake.opened.length, 4);
+
+  doc.element("quick-research-button").click();
+  await flushAsync();
+  assert.equal(fake.sessionWrites.at(-1)?.["wtjse.pendingSidePanelPage.v1"], "research");
+  assert.equal(fake.opened.length, 5);
 });
 
 test("popup shows connected JARVIS state and reports errors without throwing", async () => {
@@ -669,3 +674,286 @@ function createSettingsPrivacy() {
     storeConversationHistory: false,
   };
 }
+
+async function flushMany(times = 6): Promise<void> {
+  for (let index = 0; index < times; index += 1) {
+    await flushAsync();
+  }
+}
+
+function tabCheckbox(
+  doc: ReturnType<typeof createSidePanelDoc>["doc"],
+  listId: string,
+  index: number,
+) {
+  const article = doc.element(listId).children[index];
+  assert.ok(article, `missing tab item ${index}`);
+  const label = article.children[0];
+  assert.ok(label, `missing tab label ${index}`);
+  const checkbox = label.children[0];
+  assert.ok(checkbox, `missing tab checkbox ${index}`);
+  return checkbox;
+}
+
+function tabRecord(
+  tabId: number,
+  title: string,
+  url: string,
+  pageText: string,
+): ReturnType<typeof sampleContext> {
+  return sampleContext({
+    recordId: `ctx-test-${tabId}`,
+    pageTitle: title,
+    url,
+    pageText,
+    selectionText: null,
+    tab: {
+      ...sampleContext().tab,
+      tabId,
+      title,
+      url,
+      active: tabId === 7,
+    },
+  });
+}
+
+test("open tabs list metadata explicitly and pass up to three selected tabs to research", async () => {
+  const { doc, pages } = createSidePanelDoc();
+  const openTabs = [
+    sampleOpenTab({ tabId: 7, title: "First page", url: "https://example.com/first", active: true }),
+    sampleOpenTab({ tabId: 8, title: "Second page", url: "https://example.com/second", active: false, pinned: true }),
+    sampleOpenTab({ tabId: 9, title: "Third page", url: "https://example.com/third", active: false }),
+    sampleOpenTab({ tabId: 10, title: "Fourth page", url: "https://example.com/fourth", active: false }),
+  ];
+  const tabRecords = [
+    tabRecord(7, "First page", "https://example.com/first", "First visible text."),
+    tabRecord(8, "Second page", "https://example.com/second", "Second visible text."),
+  ];
+  const fake = createSidePanelFake({
+    granted: false,
+    requestResult: true,
+    jarvisGranted: true,
+    jarvisStatus: CONNECTED_JARVIS,
+    openTabs,
+    tabRecords,
+    researchReply: "Research answer from the local bridge.",
+  });
+  const controller = await initializeSidePanel(doc as unknown as Document, fake.api);
+
+  assert.equal(fake.openTabsCalls, 0, "no tab listing happens on initialization");
+  assert.equal(fake.extractTabPagesCalls.length, 0, "no tab text is read automatically");
+  assert.equal(fake.researchRequests.length, 0, "no research request is sent automatically");
+  assert.equal(doc.element("research-jarvis-status-label").textContent, "Connected");
+  controller.navigate("open-tabs");
+  assert.equal(pages.find((page) => page.dataset.page === "open-tabs")?.hidden, false);
+  assert.equal(doc.element("open-tabs-empty").hidden, false);
+  assert.equal(doc.element("research-selected-tabs-button").disabled, true);
+
+  doc.element("refresh-open-tabs-button").click();
+  await flushMany(2);
+  assert.equal(fake.openTabsCalls, 1);
+  const openList = doc.element("open-tabs-list");
+  assert.equal(openList.children.length, 4);
+  assert.equal(openList.children[0]?.children[0]?.children[1]?.children[0]?.textContent, "First page");
+  assert.equal(
+    openList.children[0]?.children[0]?.children[1]?.children[1]?.textContent,
+    "https://example.com/first",
+  );
+  assert.equal(openList.children[0]?.children[1]?.children[0]?.textContent, "Active");
+  assert.equal(openList.children[1]?.children[1]?.children[0]?.textContent, "Pinned");
+  assert.match(doc.element("open-tabs-status").textContent, /Read 4 open tabs/);
+  assert.equal(doc.element("open-tabs-empty").hidden, true);
+  assert.equal(doc.element("open-tabs-selection-count").textContent, "0 selected · up to 3");
+  assert.equal(doc.element("research-selected-tabs-button").disabled, true);
+
+  for (let index = 0; index < 3; index += 1) {
+    const checkbox = tabCheckbox(doc, "open-tabs-list", index);
+    checkbox.checked = true;
+    checkbox.dispatch("change");
+  }
+  assert.equal(doc.element("open-tabs-selection-count").textContent, "3 selected · up to 3");
+  assert.equal(doc.element("research-selected-tabs-button").disabled, false);
+  const fourth = tabCheckbox(doc, "open-tabs-list", 3);
+  fourth.checked = true;
+  fourth.dispatch("change");
+  assert.equal(fourth.checked, false);
+  assert.match(doc.element("open-tabs-error").textContent, /Select up to 3 tabs for research/);
+  assert.equal(doc.element("open-tabs-selection-count").textContent, "3 selected · up to 3");
+
+  const third = tabCheckbox(doc, "open-tabs-list", 2);
+  third.checked = false;
+  third.dispatch("change");
+  assert.equal(doc.element("open-tabs-selection-count").textContent, "2 selected · up to 3");
+
+  doc.element("research-selected-tabs-button").click();
+  await flushAsync();
+  assert.equal(controller.currentPage(), "research");
+  assert.equal(pages.find((page) => page.dataset.page === "research")?.hidden, false);
+  assert.equal(doc.element("research-selected-count").textContent, "2 selected · up to 3");
+  assert.match(doc.element("research-status").textContent, /Selected 2 tabs from Open Tabs/);
+  assert.equal(doc.element("research-tab-list").children.length, 2);
+  assert.equal(tabCheckbox(doc, "research-tab-list", 0).checked, true);
+  assert.equal(tabCheckbox(doc, "research-tab-list", 1).checked, true);
+  assert.equal(doc.element("read-selected-tabs-button").disabled, false);
+  assert.equal(doc.element("research-sources-card").hidden, true);
+  assert.equal(doc.element("start-research-button").disabled, true);
+  assert.equal(fake.extractTabPagesCalls.length, 0);
+  assert.equal(fake.researchRequests.length, 0);
+
+  doc.element("read-selected-tabs-button").click();
+  await flushMany();
+  assert.equal(fake.permissionsState.siteRequestCalls, 1);
+  assert.equal(fake.permissionsState.siteGranted, true);
+  assert.deepEqual(fake.extractTabPagesCalls, [[7, 8]]);
+  assert.equal(doc.element("research-sources-card").hidden, false);
+  const sourceItems = doc.element("research-sources-list").children;
+  assert.equal(sourceItems.length, 2);
+  assert.equal(sourceItems[0]?.children[0]?.textContent, "First page");
+  assert.equal(sourceItems[0]?.children[1]?.textContent, "https://example.com/first");
+  assert.match(sourceItems[0]?.children[2]?.textContent ?? "", /Filtered/);
+  assert.equal(sourceItems[0]?.children[3]?.textContent, "First visible text.");
+  assert.equal(sourceItems[1]?.children[3]?.textContent, "Second visible text.");
+  assert.match(doc.element("research-sources-summary").textContent, /2 tabs read/);
+  assert.match(doc.element("research-status").textContent, /Read 2 selected tabs and filtered the text/);
+  assert.equal(doc.element("start-research-button").disabled, false);
+  assert.equal(fake.researchRequests.length, 0, "reading sources does not send research");
+
+  doc.element("start-research-button").click();
+  await flushAsync();
+  assert.equal(fake.researchRequests.length, 0);
+  assert.equal(doc.element("research-error").textContent, "Enter a research topic.");
+
+  doc.element("research-topic").value = "  Compare both pages  ";
+  doc.element("start-research-button").click();
+  await flushMany();
+  assert.equal(fake.researchRequests.length, 1);
+  const request = fake.researchRequests[0]!;
+  assert.match(request.conversationId, /^res-[A-Za-z0-9-]+$/);
+  assert.equal(request.topic, "Compare both pages");
+  assert.deepEqual(request.sources, [
+    {
+      pageTitle: "First page",
+      url: "https://example.com/first",
+      selectionText: null,
+      pageText: "First visible text.",
+    },
+    {
+      pageTitle: "Second page",
+      url: "https://example.com/second",
+      selectionText: null,
+      pageText: "Second visible text.",
+    },
+  ]);
+  assert.equal(doc.element("research-result-card").hidden, false);
+  assert.equal(doc.element("research-result-text").textContent, "Research answer from the local bridge.");
+  assert.match(doc.element("research-result-note").textContent, /Local history is off/);
+  assert.match(doc.element("research-status").textContent, /Research reply received\. Local history is off, so it was not saved\./);
+  assert.equal(doc.element("research-sources-card").hidden, true);
+  assert.equal(doc.element("research-topic").value, "");
+  assert.equal(doc.element("start-research-button").disabled, true);
+  assert.equal(doc.element("research-error").hidden, true);
+  assert.equal(fake.conversations.length, 0);
+});
+
+test("research handles denied access, errors, clearing sources and saved history", async () => {
+  const deniedDoc = createSidePanelDoc().doc;
+  const deniedFake = createSidePanelFake({
+    granted: false,
+    requestResult: false,
+    openTabs: [sampleOpenTab({ tabId: 7 })],
+    tabRecords: [tabRecord(7, "Example page", "https://example.com/docs", "Text.")],
+  });
+  await initializeSidePanel(deniedDoc as unknown as Document, deniedFake.api);
+  deniedDoc.element("nav-research").click();
+  deniedDoc.element("load-research-tabs-button").click();
+  await flushMany(2);
+  assert.equal(deniedFake.openTabsCalls, 1);
+  const deniedCheckbox = tabCheckbox(deniedDoc, "research-tab-list", 0);
+  deniedCheckbox.checked = true;
+  deniedCheckbox.dispatch("change");
+  deniedDoc.element("read-selected-tabs-button").click();
+  await flushMany();
+  assert.equal(deniedFake.permissionsState.siteRequestCalls, 1);
+  assert.equal(deniedFake.extractTabPagesCalls.length, 0);
+  assert.equal(deniedDoc.element("research-sources-card").hidden, true);
+  assert.equal(deniedDoc.element("start-research-button").disabled, true);
+  assert.match(deniedDoc.element("research-error").textContent, /Website access was not granted/);
+  assert.equal(deniedDoc.element("research-status").hidden, true);
+
+  const errorDoc = createSidePanelDoc().doc;
+  const errorFake = createSidePanelFake({
+    granted: true,
+    jarvisStatus: CONNECTED_JARVIS,
+    openTabs: [sampleOpenTab({ tabId: 7 })],
+    tabRecords: [tabRecord(7, "Example page", "https://example.com/docs", "Text.")],
+    researchError: { code: "JARVIS_UNAVAILABLE", message: "Cannot reach the local JARVIS bridge." },
+  });
+  await initializeSidePanel(errorDoc as unknown as Document, errorFake.api);
+  errorDoc.element("nav-research").click();
+  errorDoc.element("load-research-tabs-button").click();
+  await flushMany(2);
+  const errorCheckbox = tabCheckbox(errorDoc, "research-tab-list", 0);
+  errorCheckbox.checked = true;
+  errorCheckbox.dispatch("change");
+  errorDoc.element("read-selected-tabs-button").click();
+  await flushMany();
+  assert.equal(errorDoc.element("research-sources-card").hidden, false);
+  errorDoc.element("research-topic").value = "Keep this topic";
+  errorDoc.element("start-research-button").click();
+  await flushMany();
+  assert.equal(errorFake.researchRequests.length, 1);
+  assert.match(errorDoc.element("research-error").textContent, /Cannot reach the local JARVIS bridge/);
+  assert.equal(errorDoc.element("research-topic").value, "Keep this topic");
+  assert.equal(errorDoc.element("research-sources-card").hidden, false);
+  assert.equal(errorDoc.element("start-research-button").disabled, false);
+  assert.equal(errorDoc.element("research-result-card").hidden, true);
+
+  errorDoc.element("clear-research-sources-button").click();
+  await flushAsync();
+  assert.equal(errorDoc.element("research-sources-card").hidden, true);
+  assert.equal(errorDoc.element("start-research-button").disabled, true);
+  assert.match(errorDoc.element("research-status").textContent, /Captured sources cleared\./);
+
+  const historyDoc = createSidePanelDoc().doc;
+  const historyFake = createSidePanelFake({
+    granted: true,
+    jarvisGranted: true,
+    jarvisStatus: CONNECTED_JARVIS,
+    settings: { privacy: { ...createSettingsPrivacy(), storeConversationHistory: true } },
+    openTabs: [sampleOpenTab({ tabId: 7 })],
+    tabRecords: [tabRecord(7, "Example page", "https://example.com/docs", "Saved source text.")],
+    researchReply: "Saved research answer.",
+  });
+  await initializeSidePanel(historyDoc as unknown as Document, historyFake.api);
+  historyDoc.element("nav-research").click();
+  historyDoc.element("load-research-tabs-button").click();
+  await flushMany(2);
+  const historyCheckbox = tabCheckbox(historyDoc, "research-tab-list", 0);
+  historyCheckbox.checked = true;
+  historyCheckbox.dispatch("change");
+  historyDoc.element("read-selected-tabs-button").click();
+  await flushMany();
+  historyDoc.element("research-topic").value = "Saved topic";
+  historyDoc.element("start-research-button").click();
+  await flushMany();
+  assert.equal(historyDoc.element("research-result-text").textContent, "Saved research answer.");
+  assert.match(historyDoc.element("research-result-note").textContent, /Saved to local history without page context/);
+  assert.match(historyDoc.element("research-status").textContent, /Research reply received and saved to local history/);
+  assert.equal(historyFake.conversations.length, 1);
+  assert.equal(historyFake.conversations[0]?.title, "Research: Saved topic");
+  assert.equal(historyFake.conversations[0]?.messages[0]?.text, "Research: Saved topic");
+  assert.equal(historyFake.conversations[0]?.messages[1]?.text, "Saved research answer.");
+  assert.doesNotMatch(JSON.stringify(historyFake.conversations), /Saved source text|https:\/\/example\.com/);
+
+  const listErrorDoc = createSidePanelDoc().doc;
+  const listErrorFake = createSidePanelFake({
+    openTabsError: { code: "TAB_LIST_FAILED", message: "WTJSE could not read the open tabs." },
+  });
+  await initializeSidePanel(listErrorDoc as unknown as Document, listErrorFake.api);
+  listErrorDoc.element("nav-open-tabs").click();
+  listErrorDoc.element("refresh-open-tabs-button").click();
+  await flushMany(2);
+  assert.match(listErrorDoc.element("open-tabs-error").textContent, /could not read the open tabs/);
+  assert.equal(listErrorDoc.element("open-tabs-list").children.length, 0);
+  assert.equal(listErrorDoc.element("open-tabs-empty").hidden, false);
+});

@@ -36,6 +36,15 @@ export interface BrowserTabMetadata {
   incognito: boolean;
 }
 
+export interface OpenTabSummary {
+  tabId: number;
+  windowId: number;
+  title: string;
+  url: string;
+  active: boolean;
+  pinned: boolean;
+}
+
 export type BrowserEventType =
   | "tab_created"
   | "tab_updated"

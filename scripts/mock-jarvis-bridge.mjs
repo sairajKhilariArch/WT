@@ -4,10 +4,12 @@
 // docs/JARVIS_BRIDGE_CONTRACT.md:
 //   GET  /api/wt/v1/health
 //   POST /api/wt/v1/chat
+//   POST /api/wt/v1/research
 //
 // It listens only on 127.0.0.1 and requires a bearer token. It is a test
 // double, not JARVIS: it has no AI, no model calls, no persistence and no
-// connection to Saarthi Studio.
+// connection to Saarthi Studio. The research endpoint is a mock stand-in for
+// JARVIS-owned research orchestration.
 //
 // Usage:
 //   bun run mock:jarvis
@@ -22,7 +24,7 @@ import { fileURLToPath } from "node:url";
 const PROTOCOL_VERSION = 1;
 const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 const LOOPBACK_HOST = "127.0.0.1";
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = 256 * 1024;
 
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -81,6 +83,68 @@ function readJsonBody(request) {
       rejectBody(Object.assign(new Error("Request stream failed."), { status: 400, code: "bad_request" }));
     });
   });
+}
+
+function validatePageContextShape(context) {
+  if (!isRecord(context) || !hasExactKeys(context, ["pageTitle", "url", "selectionText", "pageText"])) {
+    return "Invalid page context.";
+  }
+  const { pageTitle, url, selectionText, pageText } = context;
+  if (typeof pageTitle !== "string" || pageTitle.length > 300) {
+    return "Invalid page title.";
+  }
+  if (typeof url !== "string" || !/^https?:\/\//.test(url) || url.length > 2048) {
+    return "Invalid page url.";
+  }
+  if (selectionText !== null && (typeof selectionText !== "string" || selectionText.length > 2000)) {
+    return "Invalid selection text.";
+  }
+  if (pageText !== null && (typeof pageText !== "string" || pageText.length > 8000)) {
+    return "Invalid page text.";
+  }
+  return null;
+}
+
+function validateResearchBody(body) {
+  if (!isRecord(body)) return "Body must be an object.";
+  const allowed = ["protocolVersion", "conversationId", "topic", "sources", "client"];
+  if (!hasExactKeys(body, allowed)) {
+    return "Body has an invalid shape.";
+  }
+  if (body.protocolVersion !== PROTOCOL_VERSION) {
+    return "Unsupported protocol version.";
+  }
+  if (
+    typeof body.conversationId !== "string" ||
+    !CONVERSATION_ID_PATTERN.test(body.conversationId)
+  ) {
+    return "Invalid conversation id.";
+  }
+  if (
+    typeof body.topic !== "string" ||
+    !body.topic.trim() ||
+    body.topic.length > 2000
+  ) {
+    return "Invalid research topic.";
+  }
+  if (
+    !isRecord(body.client) ||
+    !hasExactKeys(body.client, ["name", "version"]) ||
+    body.client.name !== "WTJSE" ||
+    typeof body.client.version !== "string" ||
+    !body.client.version ||
+    body.client.version.length > 32
+  ) {
+    return "Invalid client metadata.";
+  }
+  if (!Array.isArray(body.sources) || body.sources.length < 1 || body.sources.length > 3) {
+    return "Invalid research sources.";
+  }
+  for (const source of body.sources) {
+    const invalid = validatePageContextShape(source);
+    if (invalid) return "Invalid research source.";
+  }
+  return null;
 }
 
 function validateChatBody(body) {
@@ -243,6 +307,55 @@ export function createMockJarvisBridge(options = {}) {
           conversationId: body.conversationId,
           messageLength: body.message.length,
           context: contextSummary,
+        },
+      );
+      return;
+    }
+
+    if (url.pathname === "/api/wt/v1/research") {
+      if (method !== "POST") {
+        finish(405, { error: { code: "method_not_allowed", message: "Use POST." } });
+        return;
+      }
+      const contentType = request.headers["content-type"] ?? "";
+      if (typeof contentType !== "string" || !contentType.toLowerCase().startsWith("application/json")) {
+        finish(415, { error: { code: "unsupported_media_type", message: "Use application/json." } });
+        return;
+      }
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        finish(error.status ?? 400, {
+          error: { code: error.code ?? "bad_request", message: error.message },
+        });
+        return;
+      }
+      const invalid = validateResearchBody(body);
+      if (invalid) {
+        finish(400, { error: { code: "invalid_request", message: invalid } });
+        return;
+      }
+      const sourceSummaries = body.sources.map((source) => ({
+        url: source.url,
+        pageTitle: source.pageTitle,
+        pageTextLength: typeof source.pageText === "string" ? source.pageText.length : 0,
+        hasSelection: typeof source.selectionText === "string" && source.selectionText.length > 0,
+      }));
+      const reply = `Mock JARVIS research reply from ${body.sources.length} source${body.sources.length === 1 ? "" : "s"}.`;
+      finish(
+        200,
+        {
+          protocolVersion: PROTOCOL_VERSION,
+          conversationId: body.conversationId,
+          reply,
+          createdAt: new Date().toISOString(),
+        },
+        {
+          conversationId: body.conversationId,
+          topicLength: body.topic.length,
+          sourceCount: body.sources.length,
+          sources: sourceSummaries,
         },
       );
       return;

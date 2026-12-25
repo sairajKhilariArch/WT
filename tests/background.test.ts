@@ -395,6 +395,247 @@ test("background controller extracts filtered page context only on explicit requ
   if (!blocked.ok) assert.equal(blocked.code, "EXTRACTION_FAILED");
 });
 
+test("background controller routes Phase 3 open tabs, selected page extraction and research", async () => {
+  const fake = createBackgroundFake();
+  fake.permissionsState.siteGranted = true;
+  fake.permissionsState.jarvisGranted = true;
+  fake.tabsState.queryResult = [
+    {
+      id: 7,
+      windowId: 2,
+      title: "First page",
+      url: "https://example.com/first?token=SECRET_A&safe=1",
+      active: true,
+      pinned: false,
+      incognito: false,
+    },
+    {
+      id: 8,
+      windowId: 2,
+      title: "Second page",
+      url: "https://example.com/second?session=SECRET_B#frag",
+      active: false,
+      pinned: true,
+      incognito: false,
+    },
+    { id: 9, windowId: 2, title: "Internal", url: "chrome://extensions", active: false },
+  ];
+  fake.tabsState.sendByTab = {
+    7: {
+      schemaVersion: 1,
+      title: "First page",
+      url: "https://example.com/first?token=SECRET_A&safe=1",
+      selectionText: null,
+      pageText: "First visible text only.",
+    },
+    8: {
+      schemaVersion: 1,
+      title: "Second page",
+      url: "https://example.com/second?session=SECRET_B#frag",
+      selectionText: "",
+      pageText: "Second visible text only.",
+    },
+  };
+
+  let researchStatus: 200 | 401 = 200;
+  const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    fetchCalls.push({ url, init: init ?? {} });
+    if (url.endsWith("/health")) {
+      return jsonResponse({
+        protocolVersion: JARVIS_PROTOCOL_VERSION,
+        service: "jarvis",
+        status: "ok",
+        model: "local-model",
+      });
+    }
+    if (url.endsWith("/api/wt/v1/research")) {
+      if (researchStatus === 401) {
+        return jsonResponse({ error: { code: "auth" } }, 401);
+      }
+      const body = JSON.parse(String(init?.body)) as { conversationId: string };
+      return jsonResponse({
+        protocolVersion: JARVIS_PROTOCOL_VERSION,
+        conversationId: body.conversationId,
+        reply: "Research reply from the bridge.",
+        createdAt: "2026-12-24T12:00:00.000Z",
+      });
+    }
+    return jsonResponse({}, 404);
+  };
+  const controller = createBackgroundController(fake.api, fake.logger, { fetchImpl });
+  await controller.initialize();
+  const saved = await send(
+    controller,
+    createExtensionRequest(
+      "SAVE_JARVIS_CONNECTION",
+      { baseUrl: "http://127.0.0.1:8765", token: "bridge-token-123" },
+      "req-p3-save01",
+    ),
+  );
+  assert.equal(saved.ok, true);
+
+  const localKeysBefore = [...fake.local.data.keys()].sort();
+  const sessionKeysBefore = [...fake.session.data.keys()].sort();
+  const listed = await send(
+    controller,
+    createExtensionRequest("LIST_OPEN_TABS", "req-p3-tabs01"),
+  );
+  assert.equal(listed.ok, true);
+  if (!listed.ok || listed.type !== "OPEN_TABS") {
+    assert.fail("expected OPEN_TABS");
+  }
+  assert.equal(listed.data.length, 2);
+  assert.deepEqual(listed.data[0], {
+    tabId: 7,
+    windowId: 2,
+    title: "First page",
+    url: "https://example.com/first?safe=1",
+    active: true,
+    pinned: false,
+  });
+  assert.equal(listed.data[1]?.url, "https://example.com/second");
+  assert.equal(listed.data[1]?.pinned, true);
+  assert.doesNotMatch(JSON.stringify(listed), /SECRET_|token|session=/i);
+  assert.deepEqual([...fake.local.data.keys()].sort(), localKeysBefore);
+  assert.deepEqual([...fake.session.data.keys()].sort(), sessionKeysBefore);
+
+  const extracted = await send(
+    controller,
+    createExtensionRequest(
+      "EXTRACT_TAB_PAGES",
+      { tabIds: [7, 8] },
+      "req-p3-extr01",
+    ),
+  );
+  assert.equal(extracted.ok, true);
+  if (!extracted.ok || extracted.type !== "TAB_PAGES") {
+    assert.fail("expected TAB_PAGES");
+  }
+  assert.equal(extracted.data.length, 2);
+  assert.equal(extracted.data[0]?.url, "https://example.com/first?safe=1");
+  assert.equal(extracted.data[0]?.pageText, "First visible text only.");
+  assert.equal(extracted.data[1]?.pageText, "Second visible text only.");
+  assert.equal(extracted.data[1]?.tab.active, false);
+  assert.doesNotMatch(JSON.stringify(extracted), /SECRET_|session=/i);
+  assert.deepEqual([...fake.local.data.keys()].sort(), localKeysBefore);
+  assert.deepEqual([...fake.session.data.keys()].sort(), sessionKeysBefore);
+
+  const sources = extracted.data
+    .map((record) => buildJarvisPageContext(record))
+    .filter((source): source is NonNullable<typeof source> => source !== null);
+  assert.equal(sources.length, 2);
+
+  const unsavedResearch = await send(
+    controller,
+    createExtensionRequest(
+      "SEND_JARVIS_RESEARCH",
+      {
+        conversationId: "res-bg-0001",
+        topic: "  Compare the two tabs  ",
+        sources,
+      },
+      "req-p3-res01",
+    ),
+  );
+  assert.equal(unsavedResearch.ok, true);
+  if (unsavedResearch.ok && unsavedResearch.type === "JARVIS_RESEARCH") {
+    assert.equal(unsavedResearch.data.reply, "Research reply from the bridge.");
+    assert.equal(unsavedResearch.data.historySaved, false);
+  } else {
+    assert.fail("expected JARVIS_RESEARCH");
+  }
+  const firstResearchCall = fetchCalls.find((call) =>
+    call.url.endsWith("/api/wt/v1/research"),
+  );
+  assert.ok(firstResearchCall);
+  const firstResearchBody = JSON.parse(
+    String(firstResearchCall?.init.body),
+  ) as Record<string, any>;
+  assert.equal(firstResearchBody.protocolVersion, 1);
+  assert.equal(firstResearchBody.topic, "Compare the two tabs");
+  assert.equal(firstResearchBody.sources.length, 2);
+  assert.equal(firstResearchBody.sources[0].pageText, "First visible text only.");
+  assert.deepEqual(firstResearchBody.client, { name: "WTJSE", version: "1.2.3" });
+  assert.equal(
+    (firstResearchCall?.init.headers as Record<string, string>).Authorization,
+    "Bearer bridge-token-123",
+  );
+
+  researchStatus = 401;
+  const authFailed = await send(
+    controller,
+    createExtensionRequest(
+      "SEND_JARVIS_RESEARCH",
+      { conversationId: "res-bg-0002", topic: "Will fail", sources },
+      "req-p3-res02",
+    ),
+  );
+  assert.equal(authFailed.ok, false);
+  if (!authFailed.ok) assert.equal(authFailed.code, "JARVIS_AUTHENTICATION_FAILED");
+  researchStatus = 200;
+
+  await send(
+    controller,
+    createExtensionRequest(
+      "UPDATE_SETTINGS",
+      { storeConversationHistory: true },
+      "req-p3-settings01",
+    ),
+  );
+  const savedResearch = await send(
+    controller,
+    createExtensionRequest(
+      "SEND_JARVIS_RESEARCH",
+      { conversationId: "res-bg-0003", topic: "Saved research", sources },
+      "req-p3-res03",
+    ),
+  );
+  assert.equal(savedResearch.ok, true);
+  if (savedResearch.ok && savedResearch.type === "JARVIS_RESEARCH") {
+    assert.equal(savedResearch.data.historySaved, true);
+  } else {
+    assert.fail("expected JARVIS_RESEARCH with history");
+  }
+  const storedConversation = await send(
+    controller,
+    createExtensionRequest(
+      "GET_CONVERSATION",
+      { conversationId: "res-bg-0003" },
+      "req-p3-conv01",
+    ),
+  );
+  assert.equal(storedConversation.ok, true);
+  if (storedConversation.ok && storedConversation.type === "CONVERSATION") {
+    assert.equal(storedConversation.data.messages[0]?.text, "Research: Saved research");
+    assert.equal(storedConversation.data.messages[1]?.text, "Research reply from the bridge.");
+  } else {
+    assert.fail("expected CONVERSATION");
+  }
+  const storedHistory = JSON.stringify(fake.local.data.get(STORAGE_KEYS.conversations));
+  assert.doesNotMatch(
+    storedHistory,
+    /Visible text|https:\/\/example\.com|SECRET_|token|session=|formValues/i,
+  );
+
+  const internalTab = await send(
+    controller,
+    createExtensionRequest(
+      "EXTRACT_TAB_PAGES",
+      { tabIds: [9] },
+      "req-p3-extr02",
+    ),
+  );
+  assert.equal(internalTab.ok, false);
+  if (!internalTab.ok) assert.equal(internalTab.code, "PAGE_UNSUPPORTED");
+  const logText = fake.logs.map((entry) => entry.message).join("\n");
+  assert.doesNotMatch(
+    logText,
+    /bridge-token-123|Compare the two tabs|First visible text|Second visible text/,
+  );
+});
+
 test("background controller rejects untrusted senders and invalid message payloads", async () => {
   const fake = createBackgroundFake();
   const controller = createBackgroundController(fake.api, fake.logger);
