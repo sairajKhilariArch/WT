@@ -3,7 +3,7 @@
   "name": "WTJSE",
   "short_name": "WTJSE",
   "description": "Browser intelligence layer for JARVIS and Saarthi Studio.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minimum_chrome_version": "116",
   "incognito": "not_allowed",
   "icons": {

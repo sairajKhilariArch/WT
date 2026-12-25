@@ -1,8 +1,8 @@
 # WTJSE → JARVIS Local Bridge Contract (v1)
 
-Status: **proposed contract implemented by WTJSE Phase 4 and exercised by the mock bridge in `scripts/mock-jarvis-bridge.mjs`.** JARVIS does not yet expose this browser-facing local API. At the reviewed JARVIS commit (`11e6bf8`), JARVIS is a Qt desktop application with LLM provider clients and an HTTPS Saarthi client; no local HTTP bridge for WTJSE exists. The JARVIS-side bridge, including JARVIS-side Saarthi handoff preparation and confirmation, must be added to JARVIS separately and is **not** part of WTJSE or this Phase 4 change.
+Status: **implemented by WTJSE Phase 4–5 and the separate JARVIS-side bridge (`app/wt_bridge` in the JARVIS repository).** WTJSE verifies this contract against the mock bridge in `scripts/mock-jarvis-bridge.mjs` and against a running local JARVIS bridge through `bun run verify:jarvis` (`scripts/verify-real-jarvis.mjs`). JARVIS owns model calls, Saarthi credentials, project/workspace choice, handoff draft preparation, explicit confirmation and Saarthi calls.
 
-JARVIS and Saarthi Studio remain separate products and were not modified.
+JARVIS and Saarthi Studio remain separate products. The JARVIS-side bridge is implemented and verified separately in JARVIS; real LM Studio replies and a real Saarthi Studio run are still outstanding.
 
 ## Roles
 
@@ -108,7 +108,7 @@ Request body:
   },
   "client": {
     "name": "WTJSE",
-    "version": "0.4.0"
+    "version": "0.5.0"
   }
 }
 ```
@@ -183,7 +183,7 @@ Request body:
   ],
   "client": {
     "name": "WTJSE",
-    "version": "0.4.0"
+    "version": "0.5.0"
   }
 }
 ```
@@ -241,7 +241,7 @@ Request body:
   "task": "Add a health check endpoint and a small test for it.",
   "client": {
     "name": "WTJSE",
-    "version": "0.4.0"
+    "version": "0.5.0"
   }
 }
 ```
@@ -308,9 +308,15 @@ Error responses for chat, research and handoff:
   2. the same built runtime with a temporary test-only manifest that pre-grants optional host permissions verifies the mock bridge, page capture filtering, chat with page context, Open Tabs metadata, selected cross-tab previews, research orchestration through the mock endpoint, explicit Saarthi handoff without history and with opt-in history, history open/clear and token clearing. The pre-grant is needed only because headless browsers cannot accept optional permission dialogs.
 - Live verification passed in headless Google Chrome 159.0.8154.113 and Microsoft Edge 159.0.4402.78.
 
-## Not implemented in Phase 4
+## Real JARVIS bridge verification (Phase 5)
 
-- No JARVIS-side bridge endpoint exists in JARVIS yet; real JARVIS conversations, research, memory, model behavior, JARVIS-side Saarthi handoff draft/confirmation and real Saarthi runs have not been live-tested through this contract.
+- `scripts/verify-real-jarvis.mjs` (`bun run verify:jarvis`) uses the extension's own `createJarvisService` and strict contract validators against a running local JARVIS bridge. Environment: `WTJSE_JARVIS_URL` (default `http://127.0.0.1:8765`), `WTJSE_JARVIS_TOKEN` (required; never printed), optional `WTJSE_JARVIS_STRICT=1` to require chat/research replies and a prepared Saarthi draft (`accepted:true`).
+- It verifies missing/wrong token rejection, health, chat with page context, research with two sources, Saarthi handoff response contract (including the `accepted:false` reply), session-only token storage and clearing, and that the token is not in local settings or logs. Model-unavailable replies and a valid `accepted:false` handoff are reported as skipped unless strict mode is on.
+- Verified on 2026-12-25 against the JARVIS bridge server with a temporary fake OpenAI-compatible model provider: auth, health, chat, research and a valid `accepted:false` handoff passed. Real LM Studio model replies, real Saarthi project choice and a prepared `accepted:true` draft were not live-tested.
+
+## Not implemented in WTJSE
+
+- Real LM Studio model replies, real Saarthi Studio project choice and a prepared `accepted:true` handoff have not been live-tested through this contract. The JARVIS-side bridge endpoint and handoff draft handling exist in JARVIS.
 - No automatic monitoring, automatic tab refresh, automatic page capture, automatic message/research/handoff sending or direct Saarthi integration.
 - No direct LLM provider calls, API keys, OAuth flow or remote JARVIS access.
 - No Saarthi credentials, project/workspace selection, permission changes, task submission, action approval or run cancellation in WTJSE. JARVIS owns all Saarthi operations.

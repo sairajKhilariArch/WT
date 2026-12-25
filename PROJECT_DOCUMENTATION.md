@@ -1,8 +1,8 @@
 # WTJSE — Project Documentation
 
-**Version:** 0.4.0  
-**Phase:** 4 — JARVIS-Orchestrated Send to Saarthi Handoff  
-**Status:** Phase 4 implemented and verified with automated tests and headless Chrome and Microsoft Edge. JARVIS and Saarthi Studio were not modified.
+**Version:** 0.5.0
+**Phase:** 5 — Real JARVIS Bridge Integration Verification
+**Status:** Phase 5 implemented and verified with automated tests, headless Chrome integration against the mock bridge, and a real JARVIS bridge server smoke verification with a temporary fake model provider. Real LM Studio replies and a real Saarthi Studio draft were not live-tested.
 
 ## 1. Purpose
 
@@ -34,7 +34,7 @@ The three products stay separate. Their repositories, application logic, databas
 - Browser information analysis and research orchestration.
 - Saarthi credentials, project/workspace choice, handoff draft preparation, explicit user confirmation and the authenticated Saarthi Host API call.
 - Communication with Saarthi Studio and fixed Saarthi task permissions.
-- The future JARVIS-side bridge endpoint implementing `docs/JARVIS_BRIDGE_CONTRACT.md`.
+- The JARVIS-side bridge endpoint implementing `docs/JARVIS_BRIDGE_CONTRACT.md` in the separate JARVIS repository (`app/wt_bridge`).
 
 ### Saarthi Studio owns
 
@@ -51,7 +51,11 @@ Phase 4 keeps the **proposed** JARVIS bridge contract v1, auth boundary, convers
 
 Phase 4 does **not** implement automatic monitoring, automatic tab refreshes, automatic page capture, automatic sending, browser research or development performed by WTJSE itself, LLM provider calls, Saarthi credentials in WTJSE, direct Saarthi calls, project creation, workspace activation, permission changes, Saarthi task submission, action approval, run cancellation or browser memory synchronization. JARVIS owns the Saarthi connection, project choice, confirmation and all Saarthi calls; `accepted: true` means JARVIS prepared the handoff, not that a Saarthi run started.
 
-Research at JARVIS commit `11e6bf8` found no browser-facing local HTTP API in JARVIS (JARVIS is a Qt desktop application with provider clients and an HTTPS Saarthi client). JARVIS was intentionally left unchanged. WTJSE implements the client side of the proposed contract against a documented mock bridge; a matching JARVIS-side bridge and JARVIS-side Saarthi handoff handling must be added to JARVIS separately. See `docs/JARVIS_BRIDGE_CONTRACT.md`.
+Research at JARVIS commit `11e6bf8` found no browser-facing local HTTP API in JARVIS. The JARVIS-side bridge was added separately in the JARVIS repository (`app/wt_bridge`). WTJSE implements the client side of the contract against both a documented mock bridge and the real local JARVIS bridge. See `docs/JARVIS_BRIDGE_CONTRACT.md`.
+
+### Phase 5 implementation boundary
+
+Phase 5 adds no browser UI features and keeps the Phase 4 boundaries. It adds `scripts/verify-real-jarvis.mjs` (`bun run verify:jarvis`), which uses the extension's own `createJarvisService` and strict contract validators against a running local JARVIS bridge. It checks missing and wrong token rejection, health, chat with page context, research with two sources, the Saarthi handoff response contract, session-only token handling and log/storage redaction. Model-unavailable replies and a valid `accepted:false` handoff are reported as skipped unless `WTJSE_JARVIS_STRICT=1` is set. The browser verification still uses the mock bridge; real LM Studio and real Saarthi Studio runs are still outstanding.
 
 ## 3. Browser compatibility
 
@@ -150,7 +154,8 @@ WT/
 ├── scripts/
 │   ├── build.mjs
 │   ├── mock-jarvis-bridge.mjs         # local test double for health, chat, research and handoff
-│   └── verify-browser.mjs             # optional live headless Chrome/Edge check
+│   ├── verify-browser.mjs             # optional live headless Chrome/Edge check
+│   └── verify-real-jarvis.mjs         # real local JARVIS bridge verification
 ├── tests/
 │   ├── helpers/fake-dom.ts, fakes.ts
 │   ├── background.test.ts
@@ -173,7 +178,7 @@ WT/
 Key manifest fields:
 
 - `manifest_version: 3`
-- `name: "WTJSE"`, `short_name: "WTJSE"`, `version: "0.4.0"`
+- `name: "WTJSE"`, `short_name: "WTJSE"`, `version: "0.5.0"`
 - `minimum_chrome_version: "116"`
 - `incognito: "not_allowed"`
 - `background: { service_worker: "background/service-worker.js", type: "module" }`
@@ -400,7 +405,8 @@ Dependency safety: WTJSE has no runtime dependencies and only three dev dependen
 | `bun test` | Build then run all 94 tests |
 | `bun run check` | Typecheck + production build + tests |
 | `bun run mock:jarvis` | Start the local mock JARVIS bridge |
-| `bun run verify:browser` | Launch an installed Chromium browser headlessly with a temporary profile, load the built extension via CDP and run Phase 4 live checks |
+| `bun run verify:browser` | Launch an installed Chromium browser headlessly with a temporary profile, load the built extension via CDP and run live checks against the mock bridge |
+| `bun run verify:jarvis` | Verify a running local JARVIS bridge using `WTJSE_JARVIS_URL` and `WTJSE_JARVIS_TOKEN`; `WTJSE_JARVIS_STRICT=1` requires model replies and a prepared Saarthi draft |
 
 `bun run verify:browser` uses `WTJSE_BROWSER_PATH` when set; otherwise it checks common Chrome/Edge paths, including EdgeCore install folders, for Windows, macOS and Linux.
 
@@ -421,13 +427,11 @@ Automated test files cover:
 - **Types** (`types.test.ts`): foundational type definitions compile and remain serializable without endpoints or secrets.
 - **UI** (`ui.test.ts`): navigation order, status view models, popup initialization/actions/errors (including Research and Send to Saarthi quick actions), side-panel initialization, pending page navigation, permissions grant/revoke/denial, JARVIS settings save/test/clear without token exposure, history opt-in, chat send/errors/history open/delete/clear, page read/preview/attach/send/clear/denial/error, Open Tabs explicit refresh/selection limit/carry to Research, Research tab loading, permission flow, filtered previews, topic validation, no auto-send, errors/clear, saved history without sources, Send to Saarthi explicit handoff validation/result/note/error/not-accepted/opt-in history and no auto-send, session restore and refresh/error paths.
 
-Phase 4 verification performed:
+Phase 4–5 verification performed:
 
-- `bun run typecheck`: passed.
-- `bun run build:prod`: passed; `dist/` produced with manifest, service worker, popup, side panel, content script, shared CSS and icons.
-- `bun test`: **94 passed, 0 failed** across 12 test files.
-- `bun run verify:browser` on Google Chrome 159 headless (temporary profile): **PASS** in two passes:
-  1. Real `dist/` artifact: Phase 4 popup/side panel UI, `v0.4.0`, ungranted optional website/local JARVIS permissions, settings/history defaults off, no stored token, popup quick actions (including Research and Send to Saarthi) navigate the side panel via session storage, Send to Saarthi button enabled and initial handoff result hidden.
+- `bun run check` (`tsc --noEmit`, production build, tests): passed; **94 passed, 0 failed** across 12 test files.
+- `bun run verify:browser` on Google Chrome 159 headless (temporary profile): **PASS** in both passes:
+  1. Real `dist/` artifact: Phase 5 popup/side panel UI, `v0.5.0`, ungranted optional website/local JARVIS permissions, settings/history defaults off, no stored token, popup quick actions (including Research and Send to Saarthi) navigate the side panel via session storage, Send to Saarthi button enabled and initial handoff result hidden.
   2. Same built runtime with a temporary test-only manifest that pre-grants optional HTTP/HTTPS and loopback host permissions: live mock bridge health/save connection with bearer auth, popup connected status after reload, explicit active-page extraction from a fixture page with forms/script/URL token excluded and preview shown, attach context without auto-send, live chat with page context, context cleared after send, history-off not saved; Open Tabs explicit refresh lists two fixture tabs with sanitized URLs, selecting two tabs and carrying them to Research does not send, Read selected tabs shows filtered previews from both fixtures without secrets, Start research sends two sources to `/api/wt/v1/research` and shows the plain-text mock reply, previews clear after send; navigating to Send to Saarthi sends nothing, an explicit handoff posts only summary metadata to `/api/wt/v1/saarthi-handoff`, shows the mock reply and boundary/history notes, clears the task and saves nothing while history is off, no task text or token enters local storage and no Saarthi state enters session storage; local history opt-in saves chat and a second handoff (`Saarthi handoff: Saved handoff task` plus reply) with no token, page text, permissions or project fields, opens the saved chat entry, clears both saved conversations, and token clearing removes the JARVIS token from session storage.
 - `WTJSE_BROWSER_PATH=<EdgeCore msedge.exe> bun run verify:browser` on Microsoft Edge 159 headless (temporary profile): **PASS** with the same two passes.
 - Mock smoke was exercised through the browser verification startup checks: unauthenticated health/chat/research/handoff return `401`, authorized health returns `200`; mock requests are authorized and handoff summaries record only `handoffId`, `accepted` and `taskLength` (no token or raw task text).
@@ -436,7 +440,7 @@ Limitations of verification:
 
 - Live verification runs headlessly and checks DOM state through CDP. It does not visually render the browser toolbar popup or browser side-panel chrome, so visual appearance still needs a manual review.
 - Headless browsers cannot accept optional permission dialogs. The real artifact pass verifies ungranted optional permissions and UI; the integration pass uses a temporary copy of the built extension with the same code and a test-only manifest that pre-grants the optional host permissions. The real click-to-request optional permission flow (including Read selected tabs) is covered by unit tests with a fake permissions API, not by a real browser permission dialog.
-- The live bridge is `scripts/mock-jarvis-bridge.mjs`, not JARVIS. The JARVIS-side bridge endpoint and JARVIS-side Saarthi handoff preparation/confirmation are not implemented in JARVIS; real JARVIS conversations, research, memory, model behavior, JARVIS-side auth and Saarthi runs were not live-tested.
+- The browser integration pass still uses `scripts/mock-jarvis-bridge.mjs`, not JARVIS. The JARVIS-side bridge exists in the separate JARVIS repository. `bun run verify:jarvis` was run against a real local JARVIS bridge server with a temporary fake OpenAI-compatible model provider: missing/wrong token 401 checks, health, chat, research and a valid `accepted:false` handoff passed with no token in local storage/logs. Real LM Studio replies, real Saarthi project choice, a prepared `accepted:true` draft and real Saarthi runs were not live-tested.
 - Edge verification used the installed EdgeCore `msedge.exe` (version 159) through `WTJSE_BROWSER_PATH`; standard Edge paths are checked by the script when available.
 - Cross-tab extraction in live verification used two local HTTP fixture tabs pre-granted website access; content scripts were injected into both selected tabs and returned filtered previews. It did not test a real third-party website or more than three tabs in the browser (bounds are unit-tested). Handoff live verification used the mock bridge and DOM checks; visual layout and JARVIS-side project choice/confirmation were not tested.
 
@@ -463,12 +467,27 @@ Remaining items (future work, not started):
 Failed checks: none in the final Phase 4 check run (`typecheck`, production build, 94 tests, headless Chrome verification, headless Edge verification).  
 Blockers: real JARVIS bridge endpoint and JARVIS-side Saarthi handoff handling do not exist yet in JARVIS; mock bridge verification only for live chat, research and handoff.
 
-## 16. Future phase roadmap
+## 16. Phase 5 completion status
 
-Phase 4 is implemented and verified. Planned work, subject to later approval:
+Completed:
 
-- Approve and implement the JARVIS-side bridge endpoint and JARVIS-side Saarthi handoff handling in JARVIS, then replace the mock bridge in live verification.
-- Formally define later phases only after JARVIS-side integration is available; WTJSE must keep all Saarthi credentials, project choice, confirmation, permissions and execution with JARVIS.
+- Phase 1–4 functionality retained (MV3 extension, lifecycle, popup/side panel, strict JARVIS bridge, explicit page and cross-tab context, Open Tabs, research, opt-in local history and Send to Saarthi handoff).
+- JARVIS-side bridge exists in the separate JARVIS repository (`app/wt_bridge`, configured with `WTJSE_BRIDGE_ENABLED`, `WTJSE_BRIDGE_PORT` and `WTJSE_BRIDGE_TOKEN`).
+- Added `scripts/verify-real-jarvis.mjs` and `bun run verify:jarvis`. It uses the extension's own `createJarvisService` and contract validators against a running local JARVIS bridge, checks auth rejection, health, chat, research, Saarthi handoff contract, token storage/clearing and redaction. `WTJSE_JARVIS_STRICT=1` requires model replies and a prepared draft.
+- Extension version and UI phase labels updated to `0.5.0` / Phase 5.
+- Documentation updated (`README.md`, `PROJECT_DOCUMENTATION.md`, `docs/JARVIS_BRIDGE_CONTRACT.md`, bridge contract comment).
+- Verification: `bun run check` passed (typecheck, production build, 94 tests); `bun run verify:browser` passed in headless Chrome 159 against the mock bridge; `bun run verify:jarvis` passed against a real local JARVIS bridge server with a temporary fake model provider (auth, health, chat, research, valid `accepted:false` handoff, token handling).
+
+Failed checks: none in the Phase 5 check run.
+Limitations: real LM Studio model replies, real Saarthi Studio project choice, a prepared `accepted:true` draft and real Saarthi execution were not live-tested. Browser verification still uses the mock bridge; Edge verification was not rerun for Phase 5.
+
+## 17. Future phase roadmap
+
+Phase 5 is implemented and verified. Planned work, subject to later approval:
+
+- Run the browser live verification against a real JARVIS bridge with a real LM Studio model and replace the mock bridge in the integration pass.
+- Live-verify a prepared Saarthi handoff (`accepted:true`) and explicit confirmation against a real Saarthi Studio instance and project.
+- Manual visual review of popup and side panel in visible Chrome and Edge windows, including real optional permission dialogs and real-tab multi-tab research.
 - Browser memory synchronization is not scheduled; JARVIS owns memory.
 
 Each phase must preserve the three-product separation and update this documentation and tests independently.

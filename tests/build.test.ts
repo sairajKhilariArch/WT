@@ -169,7 +169,7 @@ test("popup and side panel contain the required foundation structure", () => {
     "id=\"quick-read-page-button\"",
     "id=\"quick-research-button\"",
     "id=\"quick-saarthi-button\"",
-    "Phase 4",
+    "Phase 5",
   ]) {
     assert.ok(popup.includes(needle), `popup missing ${needle}`);
   }

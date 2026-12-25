@@ -11,12 +11,11 @@ import {
 import type { BrowserContextRecord } from "../shared/types";
 
 /**
- * Proposed WTJSE -> local JARVIS bridge contract, protocol version 1.
+ * WTJSE -> local JARVIS bridge contract, protocol version 1.
  *
- * JARVIS commit 11e6bf8 has no browser-facing local API. This contract is the
- * boundary WTJSE implements against; a matching JARVIS-side bridge must be
- * added to JARVIS separately. WTJSE never calls an LLM provider directly and
- * never talks to Saarthi Studio.
+ * The JARVIS-side bridge lives in the separate JARVIS repository. This file
+ * is the strict client-side boundary WTJSE implements against. WTJSE never
+ * calls an LLM provider directly and never talks to Saarthi Studio.
  */
 export const JARVIS_PROTOCOL_VERSION = 1 as const;
 export const DEFAULT_JARVIS_BASE_URL = "http://127.0.0.1:8765";

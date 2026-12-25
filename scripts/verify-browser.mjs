@@ -355,11 +355,11 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "popup Phase 4 initialization",
+      "popup Phase 5 initialization",
     );
     assert(popupState.title === "WTJSE", "popup title is WTJSE");
-    assert(popupState.version === "v0.4.0", "popup version is Phase 4");
-    assert(popupState.manifestVersion === "0.4.0", "manifest version is 0.4.0");
+          assert(popupState.version === "v0.5.0", "popup version is Phase 5");
+      assert(popupState.manifestVersion === "0.5.0", "manifest version is 0.5.0");
     assert(popupState.hasHostPermissions === false, "real manifest has no required host permissions");
     assert(popupState.extension === "Ready", "popup shows lifecycle Ready");
     assert(popupState.extensionState === "connected", "popup lifecycle state is connected");
@@ -438,7 +438,7 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "side panel Phase 4 initialization",
+      "side panel Phase 5 initialization",
     );
     assert(panelState.title === "WTJSE — Home", "panel starts on Home");
     assert(panelState.current === "home", "Home navigation is active");
@@ -448,10 +448,10 @@ async function verifyFoundationPass() {
     assert(panelState.pageLabel === "Not read", "panel page not read initially");
     assert(panelState.siteAccess.startsWith("Not granted"), "real extension site access ungranted");
     assert(panelState.jarvisAccess.startsWith("Not granted"), "real extension local JARVIS ungranted");
-    assert(panelState.version === "v0.4.0", "panel version 0.4.0");
+    assert(panelState.version === "v0.5.0", "panel version 0.5.0");
     assert(panelState.historyChecked === false, "history checkbox off by default");
     assert(panelState.previewHidden === true, "page preview hidden initially");
-    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 4 pages and nav items");
+    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 5 pages and nav items");
     assert(panelState.siteGrantDisabled === false, "real site grant control enabled");
     assert(panelState.siteRevokeDisabled === true, "real site revoke disabled");
     assert(panelState.jarvisGrantDisabled === false, "real JARVIS grant control enabled");
@@ -565,7 +565,7 @@ async function verifyFoundationPass() {
       "MV3 service worker target",
     );
   });
-  console.log("Real dist Phase 4 UI and ungranted optional permissions: PASS");
+  console.log("Real dist Phase 5 UI and ungranted optional permissions: PASS");
 }
 
 function fixtureHtml(articleNumber) {
