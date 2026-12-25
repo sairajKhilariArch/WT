@@ -17,7 +17,7 @@
           <h1>WTJSE</h1>
         </div>
         <div class="header-actions">
-          <span class="badge badge-accent">Phase 5 · JARVIS bridge</span>
+          <span class="badge badge-accent">Phase 6 · Real bridge check</span>
           <button type="button" class="btn btn-quiet btn-small" id="refresh-status-button">Refresh status</button>
         </div>
       </header>
@@ -57,16 +57,16 @@
             <span class="nav-glyph" aria-hidden="true">⚙</span>
             <span>Settings</span>
           </button>
-          <p class="nav-note">Phase 5 connects to the verified local JARVIS bridge. WTJSE sends only explicit input to JARVIS and never calls Saarthi directly.</p>
+          <p class="nav-note">Phase 6 verifies the extension against the real local JARVIS bridge in a browser. WTJSE sends only explicit input to JARVIS and never calls Saarthi directly.</p>
         </nav>
 
         <main class="sidepanel-main" id="main-content" tabindex="-1">
           <p class="message" id="sidepanel-error" role="alert" hidden></p>
 
           <section class="page" id="page-home" data-page="home">
-            <p class="page-kicker">Phase 5 · JARVIS bridge</p>
+            <p class="page-kicker">Phase 6 · Real bridge check</p>
             <h1>Local JARVIS, with explicit browser context.</h1>
-            <p class="page-lead">WTJSE is the independent browser extension layer for JARVIS and Saarthi Studio. Phase 5 verifies the real local JARVIS bridge with the extension's own service code. JARVIS owns the model, Saarthi connection, project choice and confirmation.</p>
+            <p class="page-lead">WTJSE is the independent browser extension layer for JARVIS and Saarthi Studio. Phase 6 verifies the browser extension against the real local JARVIS bridge with headless Chrome. JARVIS owns the model, Saarthi connection, project choice and confirmation.</p>
 
             <div class="status-grid" aria-label="WTJSE status overview">
               <div class="card">
@@ -120,13 +120,14 @@
             </div>
 
             <div class="card">
-              <h2 class="card-title">Phase 5 boundary</h2>
+              <h2 class="card-title">Phase 6 boundary</h2>
               <p class="card-note">WTJSE can talk only to a local JARVIS bridge that you configure. Tab metadata is listed only on click. Page content is read only after an explicit click and sent only when you press Send, Start research or Send handoff to JARVIS. No continuous monitoring, Saarthi calls or automatic transmission exist.</p>
               <ul class="future-list">
                 <li><strong>Implemented in Phase 2:</strong> local JARVIS bridge connection and session-only token, conversation UI, explicit page context with permission flow, opt-in local conversation history.</li>
                 <li><strong>Implemented in Phase 3:</strong> explicit Open Tabs metadata view, user-selected cross-tab capture (up to three tabs), privacy filtering before any request, JARVIS-orchestrated research endpoint and research workspace.</li>
                 <li><strong>Implemented in Phase 4:</strong> Send to Saarthi sends a reviewed task handoff to local JARVIS. JARVIS owns project choice, confirmation, Saarthi credentials and the authenticated Saarthi call. WTJSE never executes development tasks or calls Saarthi directly.</li>
                 <li><strong>Implemented in Phase 5:</strong> real JARVIS bridge verification script against a running local JARVIS bridge using the extension's JARVIS service and strict contract validators.</li>
+                <li><strong>Implemented in Phase 6:</strong> browser live verification can run against the real local JARVIS bridge with `WTJSE_REAL_JARVIS_URL` and `WTJSE_REAL_JARVIS_TOKEN`, in addition to the mock bridge.</li>
               </ul>
             </div>
           </section>
@@ -418,7 +419,7 @@
                 <dl class="detail-list">
                   <div>
                     <dt>Version</dt>
-                    <dd id="settings-version">v0.5.0</dd>
+                    <dd id="settings-version">v0.6.0</dd>
                   </div>
                   <div>
                     <dt>Lifecycle</dt>
@@ -515,7 +516,7 @@
         <span class="status-pill" id="footer-extension-state">Extension: Starting…</span>
         <span class="status-pill" id="footer-jarvis-state">JARVIS: Not connected</span>
         <span class="status-pill" id="footer-monitoring-state">Monitoring: Off</span>
-        <span class="footer-note">Phase 5 · explicit capture and handoff only</span>
+        <span class="footer-note">Phase 6 · explicit capture and handoff only</span>
       </footer>
     </div>
     <script type="module" src="sidepanel.js"></script>

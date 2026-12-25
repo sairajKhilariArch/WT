@@ -15,6 +15,12 @@
 //
 // Usage: bun scripts/verify-browser.mjs
 // Optional: WTJSE_BROWSER_PATH=C:\path\to\msedge.exe bun scripts/verify-browser.mjs
+// Real JARVIS bridge mode:
+//   WTJSE_REAL_JARVIS_URL=http://127.0.0.1:8765 \
+//   WTJSE_REAL_JARVIS_TOKEN=<token> \
+//   bun scripts/verify-browser.mjs
+// In real mode the browser talks to the running JARVIS bridge instead of the
+// mock bridge; request-summary assertions that need the mock recorder are skipped.
 import { spawn } from "node:child_process";
 import {
   cpSync,
@@ -34,6 +40,51 @@ import { createMockJarvisBridge } from "./mock-jarvis-bridge.mjs";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, "dist").replace(/\\/g, "/");
 const VERIFY_TOKEN = "wtjse-verify-token-123";
+const REAL_JARVIS_URL = (process.env.WTJSE_REAL_JARVIS_URL ?? "").trim();
+const REAL_JARVIS_TOKEN = process.env.WTJSE_REAL_JARVIS_TOKEN ?? "";
+const REAL_JARVIS_MODE = Boolean(REAL_JARVIS_URL || REAL_JARVIS_TOKEN);
+
+function normalizeRealBridgeUrl(raw) {
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("WTJSE_REAL_JARVIS_URL is not a valid URL.");
+  }
+  if (
+    parsed.protocol !== "http:" ||
+    (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") ||
+    !parsed.port ||
+    (parsed.pathname !== "/" && parsed.pathname !== "") ||
+    parsed.search ||
+    parsed.hash ||
+    parsed.username ||
+    parsed.password
+  ) {
+    throw new Error(
+      "WTJSE_REAL_JARVIS_URL must be a plain http://127.0.0.1:<port> or http://localhost:<port> origin.",
+    );
+  }
+  return parsed.origin;
+}
+
+function createRealBridgeDescriptor() {
+  if (!REAL_JARVIS_URL || !REAL_JARVIS_TOKEN) {
+    throw new Error(
+      "Set both WTJSE_REAL_JARVIS_URL and WTJSE_REAL_JARVIS_TOKEN for real JARVIS browser verification.",
+    );
+  }
+  if (!/^[\x21-\x7e]{1,4096}$/.test(REAL_JARVIS_TOKEN)) {
+    throw new Error("WTJSE_REAL_JARVIS_TOKEN is invalid.");
+  }
+  return {
+    url: normalizeRealBridgeUrl(REAL_JARVIS_URL),
+    token: REAL_JARVIS_TOKEN,
+    real: true,
+    requests: [],
+    close: async () => {},
+  };
+}
 
 function findEdgeCoreWindows() {
   const bases = [
@@ -355,11 +406,11 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "popup Phase 5 initialization",
+      "popup Phase 6 initialization",
     );
     assert(popupState.title === "WTJSE", "popup title is WTJSE");
-          assert(popupState.version === "v0.5.0", "popup version is Phase 5");
-      assert(popupState.manifestVersion === "0.5.0", "manifest version is 0.5.0");
+          assert(popupState.version === "v0.6.0", "popup version is Phase 6");
+      assert(popupState.manifestVersion === "0.6.0", "manifest version is 0.6.0");
     assert(popupState.hasHostPermissions === false, "real manifest has no required host permissions");
     assert(popupState.extension === "Ready", "popup shows lifecycle Ready");
     assert(popupState.extensionState === "connected", "popup lifecycle state is connected");
@@ -438,7 +489,7 @@ async function verifyFoundationPass() {
         return state.extension === "Ready" && state.jarvis !== "Not connected" ? state : null;
       },
       8000,
-      "side panel Phase 5 initialization",
+      "side panel Phase 6 initialization",
     );
     assert(panelState.title === "WTJSE — Home", "panel starts on Home");
     assert(panelState.current === "home", "Home navigation is active");
@@ -448,10 +499,10 @@ async function verifyFoundationPass() {
     assert(panelState.pageLabel === "Not read", "panel page not read initially");
     assert(panelState.siteAccess.startsWith("Not granted"), "real extension site access ungranted");
     assert(panelState.jarvisAccess.startsWith("Not granted"), "real extension local JARVIS ungranted");
-    assert(panelState.version === "v0.5.0", "panel version 0.5.0");
+    assert(panelState.version === "v0.6.0", "panel version 0.6.0");
     assert(panelState.historyChecked === false, "history checkbox off by default");
     assert(panelState.previewHidden === true, "page preview hidden initially");
-    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 5 pages and nav items");
+    assert(panelState.navCount === 8 && panelState.pageCount === 8, "eight Phase 6 pages and nav items");
     assert(panelState.siteGrantDisabled === false, "real site grant control enabled");
     assert(panelState.siteRevokeDisabled === true, "real site revoke disabled");
     assert(panelState.jarvisGrantDisabled === false, "real JARVIS grant control enabled");
@@ -565,7 +616,7 @@ async function verifyFoundationPass() {
       "MV3 service worker target",
     );
   });
-  console.log("Real dist Phase 5 UI and ungranted optional permissions: PASS");
+  console.log("Real dist Phase 6 UI and ungranted optional permissions: PASS");
 }
 
 function fixtureHtml(articleNumber) {
@@ -621,6 +672,7 @@ function startFixtureServer() {
 }
 
 async function verifyIntegrationPass(bridge, fixture, extensionPath) {
+  const isMock = !bridge.real;
   await withBrowser(
     extensionPath,
     "pregranted built runtime",
@@ -689,7 +741,7 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
           const base = document.getElementById("jarvis-base-url");
           const token = document.getElementById("jarvis-token");
           base.value = ${JSON.stringify(bridge.url)};
-          token.value = ${JSON.stringify(VERIFY_TOKEN)};
+          token.value = ${JSON.stringify(bridge.token)};
           document.getElementById("save-jarvis-button").click();
           const deadline = Date.now() + 8000;
           while (Date.now() < deadline) {
@@ -718,10 +770,12 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(saved.tokenStatus === "Bridge token stored for this browser session.", "token status is stored");
       assert(saved.baseUrl === bridge.url, "bridge URL is normalized in the input");
       assert(saved.settings.jarvis.baseUrl === bridge.url, "bridge URL saved locally");
-      assert(!JSON.stringify(saved.settings).includes(VERIFY_TOKEN), "bridge token is not in local settings");
-      assert(saved.sessionToken === VERIFY_TOKEN, "bridge token is in session storage");
-      const healthRequest = bridge.requests.filter((request) => request.path === "/api/wt/v1/health" && request.authorized).at(-1);
-      assert(healthRequest?.authorized === true && healthRequest?.status === 200, "mock bridge health was authorized");
+      assert(!JSON.stringify(saved.settings).includes(bridge.token), "bridge token is not in local settings");
+      assert(saved.sessionToken === bridge.token, "bridge token is in session storage");
+      if (isMock) {
+        const healthRequest = bridge.requests.filter((request) => request.path === "/api/wt/v1/health" && request.authorized).at(-1);
+        assert(healthRequest?.authorized === true && healthRequest?.status === 200, "mock bridge health was authorized");
+      }
 
       await evaluate(popup, "location.reload()");
       const reloadedPopup = await poll(
@@ -816,10 +870,12 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(attached.includeChecked === true, "include context is checked");
       assert(attached.pendingUrl === preview.url, "attached context URL is sanitized");
       assert(attached.status === "Attached", "current page status shows Attached");
-      assert(
-        !bridge.requests.some((request) => request.path === "/api/wt/v1/chat" && request.authorized),
-        "attaching context sends nothing to JARVIS",
-      );
+      if (isMock) {
+        assert(
+          !bridge.requests.some((request) => request.path === "/api/wt/v1/chat" && request.authorized),
+          "attaching context sends nothing to JARVIS",
+        );
+      }
 
       const firstChat = await evaluate(
         panel,
@@ -857,7 +913,15 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(firstChat.errorHidden === true && firstChat.error === "", `chat failed: ${firstChat.error}`);
       assert(firstChat.messages.length === 2, "chat rendered user and assistant messages");
       assert(firstChat.messages[0]?.role === "user" && firstChat.messages[0]?.text === "What does the page say?", "user message shown");
-      assert(firstChat.messages[1]?.role === "assistant" && firstChat.messages[1]?.text === "Mock JARVIS reply with page context.", "mock reply shown");
+      assert(
+        firstChat.messages[1]?.role === "assistant" &&
+          typeof firstChat.messages[1]?.text === "string" &&
+          firstChat.messages[1].text.trim().length > 0,
+        "assistant reply shown",
+      );
+      if (isMock) {
+        assert(firstChat.messages[1]?.text === "Mock JARVIS reply with page context.", "mock reply shown");
+      }
       assert(firstChat.status.includes("Local history is off, so it was not saved."), `chat status: ${firstChat.status}`);
       assert(firstChat.contextHidden === true, "context panel cleared after send");
       assert(firstChat.contextDivider === "Not read", "current page status reset after send");
@@ -869,15 +933,17 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
         "history was not saved while opt-in is off",
       );
       assert(!firstChat.localJson.includes("Visible paragraph for WTJSE page context."), "page text not in local storage");
-      assert(!firstChat.localJson.includes(VERIFY_TOKEN), "token not in local storage");
-      const chatRequests = bridge.requests.filter((request) => request.path === "/api/wt/v1/chat" && request.authorized);
-      assert(chatRequests.length === 1, "one live chat request reached the mock bridge");
-      const firstBridgeChat = chatRequests[0];
-      assert(firstBridgeChat.authorized === true && firstBridgeChat.status === 200, "chat request authorized");
-      assert(firstBridgeChat.context?.url === preview.url, "bridge received sanitized page URL");
-      assert(firstBridgeChat.context?.pageTextLength > 0, "bridge received filtered page text");
-      assert(firstBridgeChat.context?.hasSelection === false, "bridge received no selection");
-      assert(firstBridgeChat.messageLength === "What does the page say?".length, "bridge received the user message");
+      assert(!firstChat.localJson.includes(bridge.token), "token not in local storage");
+      if (isMock) {
+        const chatRequests = bridge.requests.filter((request) => request.path === "/api/wt/v1/chat" && request.authorized);
+        assert(chatRequests.length === 1, "one live chat request reached the mock bridge");
+        const firstBridgeChat = chatRequests[0];
+        assert(firstBridgeChat.authorized === true && firstBridgeChat.status === 200, "chat request authorized");
+        assert(firstBridgeChat.context?.url === preview.url, "bridge received sanitized page URL");
+        assert(firstBridgeChat.context?.pageTextLength > 0, "bridge received filtered page text");
+        assert(firstBridgeChat.context?.hasSelection === false, "bridge received no selection");
+        assert(firstBridgeChat.messageLength === "What does the page say?".length, "bridge received the user message");
+      }
 
       await evaluate(panel, `document.getElementById("nav-open-tabs").click()`);
       const openTabsState = await evaluate(
@@ -988,10 +1054,12 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(researchSelected.sourcesHidden === true, "research sources hidden before read");
       assert(researchSelected.startDisabled === true, "start research disabled before read");
       assert(researchSelected.errorHidden === true && researchSelected.error === "", `research selection error: ${researchSelected.error}`);
-      assert(
-        !bridge.requests.some((request) => request.path === "/api/wt/v1/research" && request.authorized),
-        "selecting tabs sends no research request",
-      );
+      if (isMock) {
+        assert(
+          !bridge.requests.some((request) => request.path === "/api/wt/v1/research" && request.authorized),
+          "selecting tabs sends no research request",
+        );
+      }
 
       const researchRead = await evaluate(
         panel,
@@ -1040,10 +1108,12 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(researchRead.items.every((item) => item.meta.includes("Filtered")), "research previews are filtered");
       assert(researchRead.summary.includes("2 tabs read"), `research source summary: ${researchRead.summary}`);
       assert(researchRead.startDisabled === false, "start research enabled after reading sources");
-      assert(
-        !bridge.requests.some((request) => request.path === "/api/wt/v1/research" && request.authorized),
-        "reading selected tabs sends no research request",
-      );
+      if (isMock) {
+        assert(
+          !bridge.requests.some((request) => request.path === "/api/wt/v1/research" && request.authorized),
+          "reading selected tabs sends no research request",
+        );
+      }
 
       const researchResult = await evaluate(
         panel,
@@ -1079,7 +1149,13 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       );
       assert(researchResult.errorHidden === true && researchResult.error === "", `research failed: ${researchResult.error}`);
       assert(researchResult.resultHidden === false, "research result card visible");
-      assert(researchResult.result === "Mock JARVIS research reply from 2 sources.", `research reply: ${researchResult.result}`);
+      assert(
+        typeof researchResult.result === "string" && researchResult.result.trim().length > 0,
+        `research reply: ${researchResult.result}`,
+      );
+      if (isMock) {
+        assert(researchResult.result === "Mock JARVIS research reply from 2 sources.", `research reply: ${researchResult.result}`);
+      }
       assert(researchResult.note.includes("Local history is off"), `research result note: ${researchResult.note}`);
       assert(researchResult.status.includes("Research reply received. Local history is off, so it was not saved."), `research status: ${researchResult.status}`);
       assert(researchResult.sourcesHidden === true, "captured sources cleared after research");
@@ -1089,38 +1165,42 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(!researchResult.localJson.includes("Visible paragraph for WTJSE page context."), "first page text not in local storage");
       assert(!researchResult.localJson.includes("Second visible paragraph for cross-tab research."), "second page text not in local storage");
       assert(!researchResult.localJson.includes("SECRET_"), "secrets not in local storage after research");
-      assert(!researchResult.localJson.includes(VERIFY_TOKEN), "token not in local storage after research");
+      assert(!researchResult.localJson.includes(bridge.token), "token not in local storage after research");
       assert(
         !researchResult.sessionKeys.includes("wtjse.pendingPageContext.v1"),
         "research never stores pending page context",
       );
-      const researchRequests = bridge.requests.filter(
-        (request) => request.path === "/api/wt/v1/research" && request.authorized,
-      );
-      assert(researchRequests.length === 1, "one live research request reached the mock bridge");
-      const firstResearch = researchRequests[0];
-      assert(firstResearch.status === 200, "research request authorized");
-      assert(firstResearch.sourceCount === 2, "research request carried two sources");
-      assert(firstResearch.topicLength === "Compare the two visible articles".length, "research topic sent");
-      assert(firstResearch.sources?.length === 2, "research source summaries recorded");
-      assert(
-        firstResearch.sources?.some((source) => source.url === `http://127.0.0.1:${fixturePort}/article?article=1`),
-        "research source 1 URL sanitized",
-      );
-      assert(
-        firstResearch.sources?.some((source) => source.url === `http://127.0.0.1:${fixturePort}/article?article=2`),
-        "research source 2 URL sanitized",
-      );
-      assert(firstResearch.sources?.every((source) => source.pageTextLength > 0), "research received filtered page text");
-      assert(firstResearch.sources?.every((source) => source.hasSelection === false), "research received no selection text");
-      assert(!JSON.stringify(firstResearch).includes("Visible paragraph"), "mock bridge stores no raw page text");
-      assert(!JSON.stringify(firstResearch).includes("SECRET_"), "mock bridge stores no secrets");
+      if (isMock) {
+        const researchRequests = bridge.requests.filter(
+          (request) => request.path === "/api/wt/v1/research" && request.authorized,
+        );
+        assert(researchRequests.length === 1, "one live research request reached the mock bridge");
+        const firstResearch = researchRequests[0];
+        assert(firstResearch.status === 200, "research request authorized");
+        assert(firstResearch.sourceCount === 2, "research request carried two sources");
+        assert(firstResearch.topicLength === "Compare the two visible articles".length, "research topic sent");
+        assert(firstResearch.sources?.length === 2, "research source summaries recorded");
+        assert(
+          firstResearch.sources?.some((source) => source.url === `http://127.0.0.1:${fixturePort}/article?article=1`),
+          "research source 1 URL sanitized",
+        );
+        assert(
+          firstResearch.sources?.some((source) => source.url === `http://127.0.0.1:${fixturePort}/article?article=2`),
+          "research source 2 URL sanitized",
+        );
+        assert(firstResearch.sources?.every((source) => source.pageTextLength > 0), "research received filtered page text");
+        assert(firstResearch.sources?.every((source) => source.hasSelection === false), "research received no selection text");
+        assert(!JSON.stringify(firstResearch).includes("Visible paragraph"), "mock bridge stores no raw page text");
+        assert(!JSON.stringify(firstResearch).includes("SECRET_"), "mock bridge stores no secrets");
+      }
 
       await evaluate(panel, `document.getElementById("nav-send-to-saarthi").click()`);
-      assert(
-        !bridge.requests.some((request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized),
-        "navigating to Send to Saarthi sends no handoff",
-      );
+      if (isMock) {
+        assert(
+          !bridge.requests.some((request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized),
+          "navigating to Send to Saarthi sends no handoff",
+        );
+      }
       const handoffTask = "Add a small health check endpoint to the example service.";
       const handoffResult = await evaluate(
         panel,
@@ -1157,34 +1237,44 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(handoffResult.errorHidden === true && handoffResult.error === "", `handoff failed: ${handoffResult.error}`);
       assert(handoffResult.resultHidden === false, "handoff result card visible");
       assert(
-        handoffResult.result === "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.",
+        typeof handoffResult.result === "string" && handoffResult.result.trim().length > 0,
         `handoff reply: ${handoffResult.result}`,
       );
-      assert(handoffResult.note.includes("JARVIS prepared the handoff. Review and confirm it in JARVIS. WTJSE did not submit a Saarthi task."), `handoff note: ${handoffResult.note}`);
+      if (isMock) {
+        assert(
+          handoffResult.result === "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.",
+          `handoff reply: ${handoffResult.result}`,
+        );
+        assert(handoffResult.note.includes("JARVIS prepared the handoff. Review and confirm it in JARVIS. WTJSE did not submit a Saarthi task."), `handoff note: ${handoffResult.note}`);
+      } else {
+        assert(handoffResult.note.includes("WTJSE did not submit a Saarthi task."), `handoff note: ${handoffResult.note}`);
+      }
       assert(handoffResult.note.includes("Local history is off. This handoff and reply were not saved."), `handoff history note: ${handoffResult.note}`);
       assert(handoffResult.status.includes("Handoff reply received. Local history is off, so it was not saved."), `handoff status: ${handoffResult.status}`);
       assert(handoffResult.taskValue === "", "handoff task cleared after success");
       assert(handoffResult.buttonDisabled === false && handoffResult.buttonText === "Send handoff to JARVIS", "handoff button resets after success");
       assert(!handoffResult.localKeys.includes("wtjse.conversations.v1"), "handoff not saved while history is off");
       assert(!handoffResult.localJson.includes(handoffTask), "handoff task not in local storage while history is off");
-      assert(!handoffResult.localJson.includes(VERIFY_TOKEN), "token not in local storage after handoff");
+      assert(!handoffResult.localJson.includes(bridge.token), "token not in local storage after handoff");
       assert(
         !handoffResult.sessionKeys.some((key) => /handoff|saarthi/i.test(key)),
         `handoff stores no Saarthi state in session: ${handoffResult.sessionKeys.join(",")}`,
       );
-      const handoffRequests = bridge.requests.filter(
-        (request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized,
-      );
-      assert(handoffRequests.length === 1, "one live handoff request reached the mock bridge");
-      const firstHandoff = handoffRequests[0];
-      assert(firstHandoff.status === 200, "handoff request authorized");
-      assert(firstHandoff.accepted === true, "mock JARVIS accepted a prepared handoff");
-      assert(firstHandoff.taskLength === handoffTask.length, "handoff task length sent");
-      assert(!("task" in firstHandoff), "mock bridge records no raw task text");
-      assert(!("projectId" in firstHandoff), "handoff request carries no project id");
-      assert(!("permissions" in firstHandoff), "handoff request carries no permission flags");
-      assert(!JSON.stringify(firstHandoff).includes(handoffTask), "mock bridge stores no raw handoff task");
-      assert(!JSON.stringify(firstHandoff).includes(VERIFY_TOKEN), "mock bridge stores no token");
+      if (isMock) {
+        const handoffRequests = bridge.requests.filter(
+          (request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized,
+        );
+        assert(handoffRequests.length === 1, "one live handoff request reached the mock bridge");
+        const firstHandoff = handoffRequests[0];
+        assert(firstHandoff.status === 200, "handoff request authorized");
+        assert(firstHandoff.accepted === true, "mock JARVIS accepted a prepared handoff");
+        assert(firstHandoff.taskLength === handoffTask.length, "handoff task length sent");
+        assert(!("task" in firstHandoff), "mock bridge records no raw task text");
+        assert(!("projectId" in firstHandoff), "handoff request carries no project id");
+        assert(!("permissions" in firstHandoff), "handoff request carries no permission flags");
+        assert(!JSON.stringify(firstHandoff).includes(handoffTask), "mock bridge stores no raw handoff task");
+        assert(!JSON.stringify(firstHandoff).includes(bridge.token), "mock bridge stores no token");
+      }
 
       const historyOn = await evaluate(
         panel,
@@ -1244,19 +1334,28 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(secondChat.errorHidden === true && secondChat.error === "", `history chat failed: ${secondChat.error}`);
       assert(secondChat.contextHidden === true, "new conversation cleared context");
       assert(secondChat.messages.length === 2, "history chat rendered two messages");
-      assert(secondChat.messages[1] === "Mock JARVIS reply.", "history chat mock reply shown");
+      const secondChatReply = secondChat.messages[1];
+      assert(
+        typeof secondChatReply === "string" && secondChatReply.trim().length > 0,
+        "history chat reply shown",
+      );
+      if (isMock) {
+        assert(secondChatReply === "Mock JARVIS reply.", "history chat mock reply shown");
+      }
       assert(secondChat.status.includes("Reply received and saved to local history."), `history status: ${secondChat.status}`);
       assert(secondChat.conversations.length === 1, "one conversation stored after opt-in");
       assert(secondChat.conversations[0]?.messageCount === 2, "stored conversation has two messages");
       assert(secondChat.conversations[0]?.messages[0]?.text === "History saved question", "user text stored");
-      assert(secondChat.conversations[0]?.messages[1]?.text === "Mock JARVIS reply.", "assistant text stored");
+      assert(secondChat.conversations[0]?.messages[1]?.text === secondChatReply, "assistant text stored");
       assert(!secondChat.conversationsJson.includes("Visible paragraph for WTJSE page context."), "page text excluded from history");
       assert(!secondChat.conversationsJson.includes("What does the page say?"), "history-off message not stored");
-      assert(!secondChat.conversationsJson.includes(VERIFY_TOKEN), "token excluded from history");
+      assert(!secondChat.conversationsJson.includes(bridge.token), "token excluded from history");
       assert(!secondChat.conversationsJson.includes("SECRET_"), "secrets excluded from history");
       assert(!("pageText" in secondChat.conversations[0]), "stored conversation has no page context fields");
-      const secondBridgeChat = bridge.requests.filter((request) => request.path === "/api/wt/v1/chat" && request.authorized)[1];
-      assert(secondBridgeChat?.context === null, "second chat sent no page context");
+      if (isMock) {
+        const secondBridgeChat = bridge.requests.filter((request) => request.path === "/api/wt/v1/chat" && request.authorized)[1];
+        assert(secondBridgeChat?.context === null, "second chat sent no page context");
+      }
 
       await evaluate(panel, `document.getElementById("nav-send-to-saarthi").click()`);
       const savedHandoff = await evaluate(
@@ -1301,20 +1400,26 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(savedHandoff.handoffConversation?.messageCount === 2, "saved handoff conversation has two messages");
       assert(savedHandoff.handoffConversation?.messages?.[0]?.text === "Saarthi handoff: Saved handoff task", "saved handoff user text");
       assert(
-        savedHandoff.handoffConversation?.messages?.[1]?.text === "Mock JARVIS handoff prepared for Saarthi Studio. No Saarthi task was submitted.",
+        typeof savedHandoff.result === "string" && savedHandoff.result.trim().length > 0,
+        `saved handoff reply: ${savedHandoff.result}`,
+      );
+      assert(
+        savedHandoff.handoffConversation?.messages?.[1]?.text === savedHandoff.result,
         `saved handoff assistant text: ${savedHandoff.handoffConversation?.messages?.[1]?.text}`,
       );
-      assert(!savedHandoff.conversationsJson.includes(VERIFY_TOKEN), "token excluded from saved handoff history");
+      assert(!savedHandoff.conversationsJson.includes(bridge.token), "token excluded from saved handoff history");
       assert(!savedHandoff.conversationsJson.includes("Visible paragraph"), "page text excluded from saved handoff history");
       assert(!savedHandoff.conversationsJson.includes("SECRET_"), "secrets excluded from saved handoff history");
       assert(!savedHandoff.localJson.includes("SAARTHI_HOST_TOKEN"), "Saarthi token never in local storage");
       assert(!/allowWrites|allowCommands|autoApprove|allowMcp|projectId|permissions/.test(savedHandoff.conversationsJson), "handoff history stores no Saarthi permission or project fields");
-      const savedHandoffRequests = bridge.requests.filter(
-        (request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized,
-      );
-      assert(savedHandoffRequests.length === 2, `authorized handoff request count: ${savedHandoffRequests.length}`);
-      assert(savedHandoffRequests[1]?.taskLength === "Saved handoff task".length, "saved handoff task length sent");
-      assert(!("task" in savedHandoffRequests[1]), "saved handoff request records no raw task text");
+      if (isMock) {
+        const savedHandoffRequests = bridge.requests.filter(
+          (request) => request.path === "/api/wt/v1/saarthi-handoff" && request.authorized,
+        );
+        assert(savedHandoffRequests.length === 2, `authorized handoff request count: ${savedHandoffRequests.length}`);
+        assert(savedHandoffRequests[1]?.taskLength === "Saved handoff task".length, "saved handoff task length sent");
+        assert(!("task" in savedHandoffRequests[1]), "saved handoff request records no raw task text");
+      }
 
       const historyList = await evaluate(
         panel,
@@ -1369,7 +1474,7 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       );
       assert(opened.current === "ask-jarvis", "opening saved conversation navigates to Ask JARVIS");
       assert(opened.status === "Opened saved conversation.", "opened conversation status shown");
-      assert(opened.messages.join("|") === "History saved question|Mock JARVIS reply.", "saved messages restored");
+      assert(opened.messages.join("|") === `History saved question|${secondChatReply}`, "saved messages restored");
 
       const cleared = await evaluate(
         panel,
@@ -1419,46 +1524,53 @@ async function verifyIntegrationPass(bridge, fixture, extensionPath) {
       assert(tokenCleared.message === "JARVIS bridge token cleared.", "clear token message shown");
       assert(tokenCleared.tokenStatus === "No bridge token stored for this browser session.", "token status cleared");
       assert(tokenCleared.sessionHasToken === false, "bridge token removed from session storage");
-      assert(!JSON.stringify(tokenCleared.localSettings).includes(VERIFY_TOKEN), "token never in local settings");
+      assert(!JSON.stringify(tokenCleared.localSettings).includes(bridge.token), "token never in local settings");
 
       assert(popupTarget.exceptions.length === 0, "no popup runtime exceptions in integration pass");
       assert(panelTarget.exceptions.length === 0, "no panel runtime exceptions in integration pass");
       assert(fixturePage.exceptions.length === 0, "no fixture page runtime exceptions");
     },
   );
-  console.log("Pregranted live integration with mock JARVIS bridge, page capture, open tabs, cross-tab research, Saarthi handoff, history and token handling: PASS");
+  console.log(
+    `Pregranted live integration with ${isMock ? "mock" : "real"} JARVIS bridge, page capture, open tabs, cross-tab research, Saarthi handoff, history and token handling: PASS`,
+  );
 }
 
 async function main() {
-  const bridge = createMockJarvisBridge({ token: VERIFY_TOKEN, port: 0 });
+  const bridge = REAL_JARVIS_MODE
+    ? createRealBridgeDescriptor()
+    : createMockJarvisBridge({ token: VERIFY_TOKEN, port: 0 });
   const fixture = await startFixtureServer();
   let pregrantedDir = null;
   try {
-    await bridge.start(0);
+    if (!bridge.real) await bridge.start(0);
+    console.log(
+      bridge.real ? `Real JARVIS bridge: ${bridge.url}` : `Mock JARVIS bridge: ${bridge.url}`,
+    );
     const unauth = await fetch(`${bridge.url}/api/wt/v1/health`);
-    assert(unauth.status === 401, "mock bridge rejects unauthenticated health requests");
+    assert(unauth.status === 401, "bridge rejects unauthenticated health requests");
     const unauthChat = await fetch(`${bridge.url}/api/wt/v1/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ protocolVersion: 1 }),
     });
-    assert(unauthChat.status === 401, "mock bridge rejects unauthenticated chat requests");
+    assert(unauthChat.status === 401, "bridge rejects unauthenticated chat requests");
     const unauthResearch = await fetch(`${bridge.url}/api/wt/v1/research`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ protocolVersion: 1 }),
     });
-    assert(unauthResearch.status === 401, "mock bridge rejects unauthenticated research requests");
+    assert(unauthResearch.status === 401, "bridge rejects unauthenticated research requests");
     const unauthHandoff = await fetch(`${bridge.url}/api/wt/v1/saarthi-handoff`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ protocolVersion: 1 }),
     });
-    assert(unauthHandoff.status === 401, "mock bridge rejects unauthenticated handoff requests");
+    assert(unauthHandoff.status === 401, "bridge rejects unauthenticated handoff requests");
     const authorizedHealth = await fetch(`${bridge.url}/api/wt/v1/health`, {
-      headers: { Authorization: `Bearer ${VERIFY_TOKEN}` },
+      headers: { Authorization: `Bearer ${bridge.token}` },
     });
-    assert(authorizedHealth.status === 200, "mock bridge accepts authorized health requests");
+    assert(authorizedHealth.status === 200, "bridge accepts authorized health requests");
 
     await verifyFoundationPass();
     pregrantedDir = preparePregrantedDist();

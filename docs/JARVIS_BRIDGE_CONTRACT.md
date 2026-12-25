@@ -1,6 +1,6 @@
 # WTJSE → JARVIS Local Bridge Contract (v1)
 
-Status: **implemented by WTJSE Phase 4–5 and the separate JARVIS-side bridge (`app/wt_bridge` in the JARVIS repository).** WTJSE verifies this contract against the mock bridge in `scripts/mock-jarvis-bridge.mjs` and against a running local JARVIS bridge through `bun run verify:jarvis` (`scripts/verify-real-jarvis.mjs`). JARVIS owns model calls, Saarthi credentials, project/workspace choice, handoff draft preparation, explicit confirmation and Saarthi calls.
+Status: **implemented by WTJSE Phase 4–6 and the separate JARVIS-side bridge (`app/wt_bridge` in the JARVIS repository).** WTJSE verifies this contract against the mock bridge in `scripts/mock-jarvis-bridge.mjs`, against a running local JARVIS bridge through `bun run verify:jarvis` (`scripts/verify-real-jarvis.mjs`), and in headless Chrome/Edge against the real JARVIS bridge through `bun run verify:browser` with `WTJSE_REAL_JARVIS_URL` and `WTJSE_REAL_JARVIS_TOKEN`. JARVIS owns model calls, Saarthi credentials, project/workspace choice, handoff draft preparation, explicit confirmation and Saarthi calls.
 
 JARVIS and Saarthi Studio remain separate products. The JARVIS-side bridge is implemented and verified separately in JARVIS; real LM Studio replies and a real Saarthi Studio run are still outstanding.
 
@@ -313,6 +313,16 @@ Error responses for chat, research and handoff:
 - `scripts/verify-real-jarvis.mjs` (`bun run verify:jarvis`) uses the extension's own `createJarvisService` and strict contract validators against a running local JARVIS bridge. Environment: `WTJSE_JARVIS_URL` (default `http://127.0.0.1:8765`), `WTJSE_JARVIS_TOKEN` (required; never printed), optional `WTJSE_JARVIS_STRICT=1` to require chat/research replies and a prepared Saarthi draft (`accepted:true`).
 - It verifies missing/wrong token rejection, health, chat with page context, research with two sources, Saarthi handoff response contract (including the `accepted:false` reply), session-only token storage and clearing, and that the token is not in local settings or logs. Model-unavailable replies and a valid `accepted:false` handoff are reported as skipped unless strict mode is on.
 - Verified on 2026-12-25 against the JARVIS bridge server with a temporary fake OpenAI-compatible model provider: auth, health, chat, research and a valid `accepted:false` handoff passed. Real LM Studio model replies, real Saarthi project choice and a prepared `accepted:true` draft were not live-tested.
+
+## Real JARVIS browser verification (Phase 6)
+
+- `WTJSE_REAL_JARVIS_URL=http://127.0.0.1:8765 WTJSE_REAL_JARVIS_TOKEN=<token> bun run verify:browser` runs the same two headless browser passes as mock mode, but the built extension talks to the running JARVIS bridge. Token is never printed.
+- Mock-only request-summary assertions are skipped in real mode. DOM, permission, page-capture filtering, chat, research, Saarthi handoff, opt-in history, token-clearing and storage-privacy checks still run with generic valid-reply checks.
+- Verified on 2026-12-25 in headless Google Chrome 159 against the real JARVIS bridge server with a temporary fake OpenAI-compatible model provider and seeded in-memory Saarthi project state (`accepted:true` handoff): both passes passed. Real LM Studio replies, a real Saarthi Studio project/draft and Edge Phase 6 verification were not run.
+
+## Not implemented in WTJSE
+
+- Real LM Studio model replies, real Saarthi Studio project choice and a real prepared `accepted:true` handoff (backed by Saarthi Studio) have not been live-tested through this contract. The JARVIS-side bridge endpoint and handoff draft handling exist in JARVIS.
 
 ## Not implemented in WTJSE
 
