@@ -318,7 +318,7 @@ Error responses for chat, research and handoff:
 
 - `WTJSE_REAL_JARVIS_URL=http://127.0.0.1:8765 WTJSE_REAL_JARVIS_TOKEN=<token> bun run verify:browser` runs the same two headless browser passes as mock mode, but the built extension talks to the running JARVIS bridge. Token is never printed.
 - Mock-only request-summary assertions are skipped in real mode. DOM, permission, page-capture filtering, chat, research, Saarthi handoff, opt-in history, token-clearing and storage-privacy checks still run with generic valid-reply checks.
-- Verified on 2026-12-25 in headless Google Chrome 159 against the real JARVIS bridge server with a temporary fake OpenAI-compatible model provider and seeded in-memory Saarthi project state (`accepted:true` handoff): both passes passed. Real LM Studio replies, a real Saarthi Studio project/draft and Edge Phase 6 verification were not run.
+- Verified on 2026-12-25 in headless Google Chrome 159 against the real JARVIS bridge server with a temporary fake OpenAI-compatible model provider and seeded in-memory Saarthi project state (`accepted:true` handoff): both passes passed. Headless Edge 159 also passed both Phase 6 passes against the mock bridge. Real LM Studio replies, a real Saarthi Studio project/draft and Edge real-bridge mode were not run.
 
 ## Not implemented in WTJSE
 

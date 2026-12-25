@@ -493,16 +493,16 @@ Completed:
 - `scripts/verify-browser.mjs` now supports real JARVIS bridge mode with `WTJSE_REAL_JARVIS_URL` and `WTJSE_REAL_JARVIS_TOKEN`. The built extension uses the real bridge for both headless passes; mock-only request-summary assertions are skipped, while DOM, permission, capture, chat, research, handoff, history, token and storage-privacy checks still run with generic valid-reply checks.
 - Extension version and UI phase labels updated to `0.6.0` / Phase 6.
 - Documentation updated (`README.md`, `PROJECT_DOCUMENTATION.md`, `docs/JARVIS_BRIDGE_CONTRACT.md`, browser verification comments).
-- Verification: `bun run check` passed (typecheck, production build, 94 tests); `bun run verify:browser` passed in headless Chrome 159 against the mock bridge and against the real JARVIS bridge server with a temporary fake OpenAI-compatible model provider and seeded in-memory Saarthi project state (`accepted:true` handoff).
+- Verification: `bun run check` passed (typecheck, production build, 94 tests); `bun run verify:browser` passed in headless Chrome 159 against the mock bridge and against the real JARVIS bridge server with a temporary fake OpenAI-compatible model provider and seeded in-memory Saarthi project state (`accepted:true` handoff). Browser verification also passed in headless Edge 159 against the mock bridge with the `v0.6.0` UI.
 
 Failed checks: none in the Phase 6 check run.
-Limitations: real LM Studio model replies, real Saarthi Studio project choice/draft, real Saarthi execution and Edge Phase 6 verification were not run. Real-mode browser verification still used a fake model provider and seeded in-memory Saarthi state, not Saarthi Studio.
+Limitations: real LM Studio model replies, real Saarthi Studio project choice/draft and real Saarthi execution were not run. Edge Phase 6 mock mode passed; Edge real-bridge mode was not run. Real-mode browser verification still used a fake model provider and seeded in-memory Saarthi state, not Saarthi Studio.
 
 ## 18. Future phase roadmap
 
 Phase 6 is implemented and verified. Planned work, subject to later approval:
 
-- Run the browser live verification against the real JARVIS bridge with a real LM Studio model and a real Saarthi Studio project/draft, and rerun Edge.
+- Run the browser live verification against the real JARVIS bridge with a real LM Studio model and a real Saarthi Studio project/draft, and rerun Edge in real-bridge mode.
 - Live-verify a prepared Saarthi handoff (`accepted:true`) and explicit confirmation against a real Saarthi Studio instance and project.
 - Manual visual review of popup and side panel in visible Chrome and Edge windows, including real optional permission dialogs and real-tab multi-tab research.
 - Browser memory synchronization is not scheduled; JARVIS owns memory.
