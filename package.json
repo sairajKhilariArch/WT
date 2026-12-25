@@ -17,6 +17,7 @@
   "engines": {
     "bun": ">=1.1.0"
   },
+  "trustedDependencies": [],
   "devDependencies": {
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.12",

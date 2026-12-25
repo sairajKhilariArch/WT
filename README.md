@@ -173,10 +173,18 @@ bun run mock:jarvis
 
 The mock bridge listens on `http://127.0.0.1:8765` and prints a random session token. Paste the URL and token into WTJSE **Settings → JARVIS connection**, grant local JARVIS access and click **Save connection**. Use `WTJSE_MOCK_JARVIS_PORT` or `WTJSE_MOCK_JARVIS_TOKEN` to override defaults. It is a test double, not JARVIS.
 
+## Dependency and supply-chain safety
+
+- Only three dev dependencies are declared: `typescript`, `@types/chrome` and `@types/node`. WTJSE has no runtime dependencies.
+- `bunfig.toml` sets `ignoreScripts = true` and `frozenLockfile = true`. `package.json` sets `trustedDependencies: []`, so no package lifecycle scripts can run, including packages in Bun's built-in allowlist.
+- Use `bun audit` to check known vulnerabilities and `bun install --frozen-lockfile --ignore-scripts` for a clean reinstall. `bun.lock` pins exact versions with SHA-512 integrity hashes.
+- Checked on 2026-12-25: `bun audit` reported no vulnerabilities for 26 packages; 6 installed packages (654 files, 38,975,260 bytes) matched the official npm registry tarballs and `bun.lock` SHA-512 hashes; `bun pm untrusted` reported 0 script packages. The only files outside package tarballs are Bun's generated `.bin/tsc.bunx` and `.bin/tsc.exe` launchers.
+
 ## Development commands
 
 ```bash
-bun install             # install dev dependencies
+bun install             # safe install: frozen lockfile, no lifecycle scripts
+bun audit               # check known dependency vulnerabilities
 bun run typecheck       # strict TypeScript check; no emit
 bun run build:dev       # development build with linked source maps
 bun run build:prod      # production build (minified, no source maps)

@@ -1,0 +1,5 @@
+# Safer Bun install defaults for WTJSE.
+# Keep installs reproducible and never run lifecycle/install scripts.
+[install]
+frozenLockfile = true
+ignoreScripts = true

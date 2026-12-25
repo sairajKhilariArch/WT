@@ -341,9 +341,12 @@ bun run mock:jarvis
 
 ## 13. Development commands
 
+Dependency safety: WTJSE has no runtime dependencies and only three dev dependencies. `bunfig.toml` forces `ignoreScripts = true` and `frozenLockfile = true`; `package.json` sets `trustedDependencies: []` to disable Bun's default script allowlist. On 2026-12-25, `bun audit` found no vulnerabilities for 26 packages, `bun pm untrusted` found 0 script packages, and all 6 installed packages (654 files, 38,975,260 bytes) matched the official npm registry tarballs and `bun.lock` SHA-512 integrity hashes. The only non-tarball files in `node_modules` are Bun's generated `.bin/tsc.bunx` and `.bin/tsc.exe` launchers.
+
 | Command | Purpose |
 |---|---|
-| `bun install` | Install dev dependencies |
+| `bun install` | Install dev dependencies with frozen lockfile and no lifecycle scripts |
+| `bun audit` | Check known dependency vulnerabilities |
 | `bun run typecheck` | `tsc --noEmit` strict type check |
 | `bun run build:dev` | Development bundle with source maps |
 | `bun run build:prod` / `bun run build` | Production minified bundle without source maps |
